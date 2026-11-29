@@ -1,0 +1,49 @@
+name: Nifty 50 Algo Bot (9:25 AM - 3:20 PM IST)
+
+on:
+  schedule:
+    # 03:55 UTC = 09:25 AM IST (Monday to Friday)
+    - cron: '55 3 * * 1-5'
+  workflow_dispatch:
+
+jobs:
+  run-trading-bot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 358
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Set Up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install Required Libraries
+        run: pip install pandas requests pyotp
+
+      - name: Run Nifty 50 Bot
+        env:
+          TZ: Asia/Kolkata
+          PAPER_MODE: "True"
+          KOTAK_CONSUMER_KEY: ${{ secrets.KOTAK_CONSUMER_KEY }}
+          KOTAK_CONSUMER_SECRET: ${{ secrets.KOTAK_CONSUMER_SECRET }}
+          KOTAK_MOBILE_NUMBER: ${{ secrets.KOTAK_MOBILE_NUMBER }}
+          KOTAK_UCC: ${{ secrets.KOTAK_UCC }}
+          KOTAK_MPIN: ${{ secrets.KOTAK_MPIN }}
+          KOTAK_TOTP_SECRET: ${{ secrets.KOTAK_TOTP_SECRET }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: python nifty_bot.py
+
+      - name: Save Trade Journal & Logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: daily-trade-logs-${{ github.run_number }}
+          path: |
+            trades_log.csv
+            bot_runtime.log
+            active_trade.json
+          if-no-files-found: ignore
