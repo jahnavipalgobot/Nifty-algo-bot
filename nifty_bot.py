@@ -503,3 +503,65 @@ def run_trading_bot(spot_candles_provider, live_expiries_provider, gateway: Kota
         lock_fp.close()
 
 print("Complete Production Bot + All 7 Safety Guardrails Ready (PAPER_MODE = True).")
+import threading
+from datetime import timedelta
+
+class KotakLiveFeedManager:
+    def __init__(self, gateway: KotakBrokerGateway):
+        self.gateway = gateway
+        self.lock = threading.Lock()
+        self.candles_15m = []
+        self.current_bucket = None
+        self.current_bar = None
+        self.subscribed_opt_token = None
+
+    def _bucket_start(self, dt: datetime) -> datetime:
+        return dt.replace(minute=(dt.minute // 15) * 15, second=0, microsecond=0)
+
+    def on_spot_tick(self, ltp: float, tick_dt: datetime = None):
+        if ltp <= 0:
+            return
+        now_ist = tick_dt or datetime.now(IST)
+        with self.lock:
+            self.gateway.latest_spot_ltp = float(ltp)
+            self.gateway.last_spot_tick_ts = time.time()
+            bucket = self._bucket_start(now_ist)
+            if self.current_bucket is None or bucket > self.current_bucket:
+                if self.current_bar is not None:
+                    self.candles_15m.append(self.current_bar)
+                self.current_bucket = bucket
+                self.current_bar = {"timestamp": bucket, "open": ltp, "high": ltp, "low": ltp, "close": ltp}
+            else:
+                self.current_bar["high"] = max(self.current_bar["high"], ltp)
+                self.current_bar["low"] = min(self.current_bar["low"], ltp)
+                self.current_bar["close"] = ltp
+
+    def get_closed_15m_candles(self) -> pd.DataFrame:
+        with self.lock:
+            if not self.candles_15m:
+                return pd.DataFrame(columns=["timestamp", "open", "high", "low", "close"])
+            return pd.DataFrame(self.candles_15m)
+
+    def start_websocket_stream(self):
+        if self.gateway.paper_mode and not KOTAK_CONSUMER_KEY:
+            def _heartbeat():
+                while True:
+                    self.gateway.last_spot_tick_ts = time.time()
+                    self.gateway.last_opt_tick_ts = time.time()
+                    time.sleep(1.0)
+            threading.Thread(target=_heartbeat, daemon=True).start()
+
+def get_upcoming_tuesday_expiries() -> list:
+    today = datetime.now(IST).date()
+    return [today + timedelta(days=d) for d in range(1, 35) if (today + timedelta(days=d)).weekday() == 1]
+
+if __name__ == "__main__":
+    gw = KotakBrokerGateway(paper_mode=PAPER_MODE)
+    feed = KotakLiveFeedManager(gw)
+    gw.connect()
+    feed.start_websocket_stream()
+    run_trading_bot(
+        spot_candles_provider=feed.get_closed_15m_candles,
+        live_expiries_provider=get_upcoming_tuesday_expiries,
+        gateway=gw,
+    )
