@@ -12,16 +12,17 @@ from zoneinfo import ZoneInfo
 
 # 0. USER CONFIGURATION & MODE SWITCH
 PAPER_MODE = True  # Keep True for 6-month zero-risk paper trading
+PAPER_MODE = os.environ.get("PAPER_MODE", "True").lower() == "true"
 
-KOTAK_CONSUMER_KEY    = "YOUR_CONSUMER_KEY"
-KOTAK_CONSUMER_SECRET = "YOUR_CONSUMER_SECRET"
-KOTAK_MOBILE_NUMBER   = "+91XXXXXXXXXX"
-KOTAK_UCC             = "YOUR_UCC_CLIENT_ID"
-KOTAK_MPIN            = "YOUR_6_DIGIT_MPIN"
-KOTAK_TOTP_SECRET     = "YOUR_TOTP_BASE32_SECRET"
+KOTAK_CONSUMER_KEY    = os.environ.get("KOTAK_CONSUMER_KEY", "")
+KOTAK_CONSUMER_SECRET = os.environ.get("KOTAK_CONSUMER_SECRET", "")
+KOTAK_MOBILE_NUMBER   = os.environ.get("KOTAK_MOBILE_NUMBER", "")
+KOTAK_UCC             = os.environ.get("KOTAK_UCC", "")
+KOTAK_MPIN            = os.environ.get("KOTAK_MPIN", "")
+KOTAK_TOTP_SECRET     = os.environ.get("KOTAK_TOTP_SECRET", "")
 
-TELEGRAM_BOT_TOKEN = ""
-TELEGRAM_CHAT_ID   = ""
+TELEGRAM_BOT_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "")
+TELEGRAM_CHAT_ID   = os.environ.get("TELEGRAM_CHAT_ID", "")
 
 # 1. EXACT STRATEGY CONSTANTS & GUARDRAIL LIMITS
 IST = ZoneInfo("Asia/Kolkata")
