@@ -62,6 +62,8 @@ logging.basicConfig(
 
 def send_alert(msg: str):
     logging.info(f"ALERT: {msg}")
+    tok = TELEGRAM_BOT_TOKEN.strip()
+    cid = TELEGRAM_CHAT_ID.strip()
     if TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID:
         try:
             url = f"https://telegram.org{TELEGRAM_BOT_TOKEN}/sendMessage"
