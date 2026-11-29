@@ -21,8 +21,8 @@ KOTAK_UCC             = os.environ.get("KOTAK_UCC", "")
 KOTAK_MPIN            = os.environ.get("KOTAK_MPIN", "")
 KOTAK_TOTP_SECRET     = os.environ.get("KOTAK_TOTP_SECRET", "")
 
-TELEGRAM_BOT_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "")
-TELEGRAM_CHAT_ID   = os.environ.get("TELEGRAM_CHAT_ID", "")
+TELEGRAM_BOT_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
+TELEGRAM_CHAT_ID   = os.environ.get("TELEGRAM_CHAT_ID", "").strip()
 
 # 1. EXACT STRATEGY CONSTANTS & GUARDRAIL LIMITS
 IST = ZoneInfo("Asia/Kolkata")
