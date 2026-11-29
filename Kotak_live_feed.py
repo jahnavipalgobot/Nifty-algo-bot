@@ -1,33 +1,23 @@
 import time
 import threading
 import pandas as pd
-from datetime import date, datetime, timedelta
-from zoneinfo import ZoneInfo
-
+from datetime import datetime, timedelta
 from nifty_bot import (
-    IST,
-    PAPER_MODE,
-    KOTAK_CONSUMER_KEY,
-    KotakBrokerGateway,
-    run_trading_bot,
-    logging,
+    IST, PAPER_MODE, KOTAK_CONSUMER_KEY,
+    KotakBrokerGateway, run_trading_bot, logging,
 )
 
-
 class KotakLiveFeedManager:
-    """Streams Nifty 50 Spot & Option LTP and builds live 15-minute Spot candles."""
-
     def __init__(self, gateway: KotakBrokerGateway):
         self.gateway = gateway
         self.lock = threading.Lock()
-        self.candles_15m = []  # List of dicts: {timestamp, open, high, low, close}
+        self.candles_15m = []
         self.current_bucket = None
         self.current_bar = None
         self.subscribed_opt_token = None
 
     def _bucket_start(self, dt: datetime) -> datetime:
-        floored_min = (dt.minute // 15) * 15
-        return dt.replace(minute=floored_min, second=0, microsecond=0)
+        return dt.replace(minute=(dt.minute // 15) * 15, second=0, microsecond=0)
 
     def on_spot_tick(self, ltp: float, tick_dt: datetime = None):
         if ltp <= 0:
@@ -36,29 +26,16 @@ class KotakLiveFeedManager:
         with self.lock:
             self.gateway.latest_spot_ltp = float(ltp)
             self.gateway.last_spot_tick_ts = time.time()
-
             bucket = self._bucket_start(now_ist)
             if self.current_bucket is None:
                 self.current_bucket = bucket
-                self.current_bar = {
-                    "timestamp": bucket,
-                    "open": ltp,
-                    "high": ltp,
-                    "low": ltp,
-                    "close": ltp,
-                }
+                self.current_bar = {"timestamp": bucket, "open": ltp, "high": ltp, "low": ltp, "close": ltp}
             elif bucket > self.current_bucket:
                 self.candles_15m.append(self.current_bar)
                 if len(self.candles_15m) > 120:
                     self.candles_15m.pop(0)
                 self.current_bucket = bucket
-                self.current_bar = {
-                    "timestamp": bucket,
-                    "open": ltp,
-                    "high": ltp,
-                    "low": ltp,
-                    "close": ltp,
-                }
+                self.current_bar = {"timestamp": bucket, "open": ltp, "high": ltp, "low": ltp, "close": ltp}
             else:
                 self.current_bar["high"] = max(self.current_bar["high"], ltp)
                 self.current_bar["low"] = min(self.current_bar["low"], ltp)
@@ -76,7 +53,8 @@ class KotakLiveFeedManager:
             if not self.candles_15m:
                 return pd.DataFrame(columns=["timestamp", "open", "high", "low", "close"])
             return pd.DataFrame(self.candles_15m)
-          def start_websocket_stream(self):
+
+    def start_websocket_stream(self):
         if self.gateway.paper_mode and not KOTAK_CONSUMER_KEY:
             logging.info("Paper mode active without API keys: running feed heartbeat.")
             def _heartbeat():
@@ -103,22 +81,13 @@ class KotakLiveFeedManager:
         self.gateway.client.on_message = _on_message
         self.gateway.client.subscribe(
             instrument_tokens=[{"instrument_token": "Nifty 50", "exchange_segment": "nse_cm"}],
-            isIndex=True,
-            isDepth=False,
+            isIndex=True, isDepth=False,
         )
         logging.info("Subscribed to live Nifty 50 Spot WebSocket feed.")
 
-
-def get_upcoming_thursday_expiries() -> list:
-    """Returns upcoming Nifty weekly expiry dates (> 5 days away handled by strategy)."""
+def get_upcoming_tuesday_expiries() -> list:
     today = datetime.now(IST).date()
-    expiries = []
-    for offset in range(1, 35):
-        candidate = today + timedelta(days=offset)
-        if candidate.weekday() == 3:  # Thursday
-            expiries.append(candidate)
-    return expiries
-
+    return [today + timedelta(days=d) for d in range(1, 35) if (today + timedelta(days=d)).weekday() == 1]
 
 if __name__ == "__main__":
     gw = KotakBrokerGateway(paper_mode=PAPER_MODE)
@@ -127,6 +96,6 @@ if __name__ == "__main__":
     feed.start_websocket_stream()
     run_trading_bot(
         spot_candles_provider=feed.get_closed_15m_candles,
-        live_expiries_provider=get_upcoming_thursday_expiries,
+        live_expiries_provider=get_upcoming_tuesday_expiries,
         gateway=gw,
     )
