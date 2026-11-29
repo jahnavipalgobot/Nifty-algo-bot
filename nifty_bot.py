@@ -66,8 +66,8 @@ def send_alert(msg: str):
     cid = TELEGRAM_CHAT_ID.strip()
     if TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID:
         try:
-            url = f"https://telegram.org{TELEGRAM_BOT_TOKEN}/sendMessage"
-            requests.post(url, json={"chat_id": TELEGRAM_CHAT_ID, "text": msg}, timeout=4)
+            url = f"https://api.telegram.org/bot{tok}/sendMessage"
+            requests.post(url,json={"chat_id":cid,"text":msg},timeout=4)
         except Exception as e:
             logging.warning(f"Telegram send failed: {e}")
 
