@@ -522,22 +522,23 @@ class KotakLiveFeedManager:
 
     def _preload_300_candles(self):
         try:
-            import yfinance as yf
-            hist = yf.download("^NSEI", period="15d", interval="15m", progress=False)
-            if hist is not None and not hist.empty:
-                if isinstance(hist.columns, pd.MultiIndex):
-                    hist.columns = hist.columns.get_level_values(0)
-                hist = hist.tail(300)
-                for idx, row in hist.iterrows():
-                    ts = idx.tz_convert(IST) if getattr(idx, "tzinfo", None) else IST.localize(idx)
-                    self.candles_15m.append({
-                        "timestamp": ts.replace(second=0, microsecond=0),
-                        "open": float(row["Open"]),
-                        "high": float(row["High"]),
-                        "low": float(row["Low"]),
-                        "close": float(row["Close"]),
-                    })
-                logging.info(f"Pre-loaded {len(self.candles_15m)} historical 15m candles (TradingView 20 EMA synced).")
+            url = "https://yahoo.com"
+            r = requests.get(url, headers={"User-Agent": "Mozilla/5.0"}, timeout=8).json()
+            res = r["chart"]["result"][0]
+            ts_list = res["timestamp"]
+            q = res["indicators"]["quote"][0]
+            for i in range(max(0, len(ts_list) - 300), len(ts_list)):
+                if q["close"][i] is None:
+                    continue
+                ts = datetime.fromtimestamp(ts_list[i], tz=IST).replace(second=0, microsecond=0)
+                self.candles_15m.append({
+                    "timestamp": ts,
+                    "open": float(q["open"][i]),
+                    "high": float(q["high"][i]),
+                    "low": float(q["low"][i]),
+                    "close": float(q["close"][i]),
+                })
+            logging.info(f"Pre-loaded {len(self.candles_15m)} historical 15m candles (TradingView 20 EMA synced).")
         except Exception as e:
             logging.warning(f"Historical 300-candle preload notice: {e}")
 
