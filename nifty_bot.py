@@ -550,13 +550,47 @@ class KotakLiveFeedManager:
             return pd.DataFrame(self.candles_15m)
 
     def start_websocket_stream(self):
-        if self.gateway.paper_mode and not KOTAK_CONSUMER_KEY:
+        if not KOTAK_CONSUMER_KEY or not KOTAK_TOTP_SECRET:
             def _heartbeat():
                 while True:
                     self.gateway.last_spot_tick_ts = time.time()
                     self.gateway.last_opt_tick_ts = time.time()
                     time.sleep(1.0)
             threading.Thread(target=_heartbeat, daemon=True).start()
+            return
+
+        def _ws_worker():
+            import asyncio
+            loop = asyncio.new_event_loop()
+            asyncio.set_event_loop(loop)
+            async def _stream():
+                sfeed = self.gateway.client.sfeed()
+                await sfeed.connect()
+                await sfeed.subscribe_index(["nse_cm|Nifty 50"])
+                logging.info("Subscribed to LIVE Nifty 50 Spot SFeed WebSocket!")
+                async for msg in sfeed.listen():
+                    if getattr(msg, "type", "") == "SFeedIndex":
+                        self.on_spot_tick(float(msg.ltp))
+                    elif getattr(msg, "type", "") == "SFeedScripLite":
+                        self.on_option_tick(float(msg.ltp))
+            loop.run_until_complete(_stream())
+
+        threading.Thread(target=_ws_worker, daemon=True).start()
+
+def get_upcoming_tuesday_expiries() -> list:
+    today = datetime.now(IST).date()
+    return [today + timedelta(days=d) for d in range(1, 35) if (today + timedelta(days=d)).weekday() == 1]
+
+if __name__ == "__main__":
+    gw = KotakBrokerGateway(paper_mode=PAPER_MODE)
+    feed = KotakLiveFeedManager(gw)
+    gw.connect()
+    feed.start_websocket_stream()
+    run_trading_bot(
+        spot_candles_provider=feed.get_closed_15m_candles,
+        live_expiries_provider=get_upcoming_tuesday_expiries,
+        gateway=gw,
+    )
 
 def get_upcoming_tuesday_expiries() -> list:
     today = datetime.now(IST).date()
