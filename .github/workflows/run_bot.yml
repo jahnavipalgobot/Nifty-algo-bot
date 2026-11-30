@@ -21,7 +21,7 @@ jobs:
           python-version: '3.11'
 
       - name: Install Required Libraries
-        run: pip install pandas requests pyotp
+        run: pip install pandas requests pyotp kotakneoapi
 
       - name: Run Nifty 50 Bot
         env:
