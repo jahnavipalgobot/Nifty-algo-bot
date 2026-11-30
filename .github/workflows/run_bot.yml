@@ -5,7 +5,11 @@ on:
     # 03:55 UTC = 09:25 AM IST (Monday to Friday)
     - cron: '55 3 * * 1-5'
   workflow_dispatch:
-
+  
+concurrency:
+  group: nifty-algo-bot-live
+  cancel-in-progress: true
+  
 jobs:
   run-trading-bot:
     runs-on: ubuntu-latest
@@ -21,7 +25,7 @@ jobs:
           python-version: '3.11'
 
       - name: Install Required Libraries
-        run: pip install pandas requests pyotp "git+https://github.com/Kotak-Neo/Kotak-neo-api-v2.git@v2.0.2#egg=neo_api_client"
+        run: pip install pandas requests pyotp yfiance "git+https://github.com/Kotak-Neo/Kotak-neo-api-v2.git@v2.0.2#egg=neo_api_client"
 
       - name: Run Nifty 50 Bot
         env:
