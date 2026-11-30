@@ -253,20 +253,25 @@ class KotakBrokerGateway:
         self.latest_opt_ltp    = 0.0
 
     def connect(self):
-        if self.paper_mode:
-            logging.info("Gateway running in PAPER_MODE = True (Simulated NRML execution).")
+        if not KOTAK_CONSUMER_KEY or not KOTAK_TOTP_SECRET:
+            logging.info("Gateway running in PAPER_MODE = True (Simulated feed).")
             return
-        from neo_api_client import NeoAPI
+        import asyncio
         import pyotp
-        self.client = NeoAPI(
-            consumer_key=KOTAK_CONSUMER_KEY,
-            consumer_secret=KOTAK_CONSUMER_SECRET,
-            environment="prod",
+        from kotakneoapi import KotakNeoClient
+        self.loop = asyncio.new_event_loop()
+        asyncio.set_event_loop(self.loop)
+        self.client = KotakNeoClient(consumer_key=KOTAK_CONSUMER_KEY.strip())
+        totp_now = pyotp.TOTP(KOTAK_TOTP_SECRET.strip()).now()
+        self.loop.run_until_complete(
+            self.client.totp_login(
+                mobile_number=KOTAK_MOBILE_NUMBER.strip(),
+                ucc=KOTAK_UCC.strip(),
+                totp=totp_now,
+            )
         )
-        totp = pyotp.TOTP(KOTAK_TOTP_SECRET).now()
-        self.client.totp_login(mobile_number=KOTAK_MOBILE_NUMBER, ucc=KOTAK_UCC, totp=totp)
-        self.client.totp_validate(mpin=KOTAK_MPIN)
-        logging.info("Connected to Kotak Neo Live API.")
+        self.loop.run_until_complete(self.client.totp_validate(mpin=KOTAK_MPIN.strip()))
+        logging.info("Connected to Kotak Neo Live API successfully (Mode: PAPER_MODE).")
 
     def is_feed_healthy(self, check_option: bool = False) -> bool:
         now_ts = time.time()
