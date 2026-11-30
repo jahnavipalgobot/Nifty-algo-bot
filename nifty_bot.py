@@ -518,29 +518,62 @@ class KotakLiveFeedManager:
         self.fut_token = None
         self.fut_symbol = "NIFTY1!"
         self.subscribed_opt_token = None
-        self._preload_300_candles()
 
-    def _preload_300_candles(self):
+    def _preload_300_futures_candles(self):
+        if self.fut_token and hasattr(self.gateway.client, "historical_data"):
+            try:
+                from_dt = (datetime.now(IST) - timedelta(days=15)).strftime("%Y-%m-%d")
+                to_dt = datetime.now(IST).strftime("%Y-%m-%d")
+                resp = self.gateway.client.historical_data(
+                    neosymbol=f"nse_fo|{self.fut_token}",
+                    interval="15min",
+                    from_date=from_dt,
+                    to_date=to_dt,
+                )
+                rows = resp if isinstance(resp, list) else resp.get("data", [])
+                if rows:
+                    self.candles_15m = []
+                    for r in rows[-300:]:
+                        raw_ts = pd.to_datetime(r.get("time") or r.get("datetime"))
+                        ts = raw_ts.tz_localize(IST) if raw_ts.tzinfo is None else raw_ts.tz_convert(IST)
+                        self.candles_15m.append({
+                            "timestamp": ts.replace(second=0, microsecond=0),
+                            "open": float(r["open"]),
+                            "high": float(r["high"]),
+                            "low": float(r["low"]),
+                            "close": float(r["close"]),
+                        })
+                    logging.info(f"Loaded {len(self.candles_15m)} PURE Nifty Futures 15m candles from Kotak Neo!")
+                    return
+            except Exception as e:
+                logging.warning(f"Kotak Futures historical endpoint notice: {e}")
+
         try:
             url = "https://yahoo.com"
             r = requests.get(url, headers={"User-Agent": "Mozilla/5.0"}, timeout=8).json()
-            res = r["chart"]["result"][0]
+            res = r["chart"]["result"]
             ts_list = res["timestamp"]
-            q = res["indicators"]["quote"][0]
+            q = res["indicators"]["quote"]
+            raw = []
             for i in range(max(0, len(ts_list) - 300), len(ts_list)):
                 if q["close"][i] is None:
                     continue
                 ts = datetime.fromtimestamp(ts_list[i], tz=IST).replace(second=0, microsecond=0)
-                self.candles_15m.append({
-                    "timestamp": ts,
-                    "open": float(q["open"][i]),
-                    "high": float(q["high"][i]),
-                    "low": float(q["low"][i]),
-                    "close": float(q["close"][i]),
-                })
-            logging.info(f"Pre-loaded {len(self.candles_15m)} historical 15m candles (TradingView 20 EMA synced).")
+                raw.append({"timestamp": ts, "open": float(q["open"][i]), "high": float(q["high"][i]), "low": float(q["low"][i]), "close": float(q["close"][i])})
+            if raw:
+                spot_ref = raw[-1]["close"]
+                fut_ref = self.gateway.latest_spot_ltp if self.gateway.latest_spot_ltp > 0 else spot_ref
+                basis = fut_ref - spot_ref
+                self.candles_15m = [{
+                    "timestamp": c["timestamp"],
+                    "open": round(c["open"] + basis, 2),
+                    "high": round(c["high"] + basis, 2),
+                    "low": round(c["low"] + basis, 2),
+                    "close": round(c["close"] + basis, 2),
+                } for c in raw]
+                logging.info(f"Loaded {len(self.candles_15m)} Futures-aligned 15m candles (basis={basis:+.2f} pts).")
         except Exception as e:
-            logging.warning(f"Historical 300-candle preload notice: {e}")
+            logging.warning(f"Futures historical warm-up notice: {e}")
 
     def _bucket_start(self, dt: datetime) -> datetime:
         return dt.replace(minute=(dt.minute // 15) * 15, second=0, microsecond=0)
@@ -624,7 +657,8 @@ class KotakLiveFeedManager:
             return
 
         self._resolve_active_nifty_future()
-
+        self._preload_300_futures_candles()
+        
         def _on_message(msg):
             try:
                 ticks = msg if isinstance(msg, list) else msg.get("data", [msg])
