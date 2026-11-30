@@ -554,23 +554,26 @@ class KotakLiveFeedManager:
             threading.Thread(target=_heartbeat, daemon=True).start()
             return
 
-        def _ws_worker():
-            import asyncio
-            loop = asyncio.new_event_loop()
-            asyncio.set_event_loop(loop)
-            async def _stream():
-                sfeed = self.gateway.client.sfeed()
-                await sfeed.connect()
-                await sfeed.subscribe_index(["nse_cm|Nifty 50"])
-                logging.info("Subscribed to LIVE Nifty 50 Spot SFeed WebSocket!")
-                async for msg in sfeed.listen():
-                    if getattr(msg, "type", "") == "SFeedIndex":
-                        self.on_spot_tick(float(msg.ltp))
-                    elif getattr(msg, "type", "") == "SFeedScripLite":
-                        self.on_option_tick(float(msg.ltp))
-            loop.run_until_complete(_stream())
+        def _on_message(msg):
+            try:
+                ticks = msg if isinstance(msg, list) else msg.get("data", [msg])
+                for t in ticks:
+                    tk = str(t.get("tk", ""))
+                    ltp = float(t.get("ltp", 0))
+                    if tk == "Nifty 50" or t.get("ts") == "Nifty 50":
+                        self.on_spot_tick(ltp)
+                    elif self.subscribed_opt_token and tk == self.subscribed_opt_token:
+                        self.on_option_tick(ltp)
+            except Exception as err:
+                logging.warning(f"Tick parse notice: {err}")
 
-        threading.Thread(target=_ws_worker, daemon=True).start()
+        self.gateway.client.on_message = _on_message
+        self.gateway.client.subscribe(
+            instrument_tokens=[{"instrument_token": "Nifty 50", "exchange_segment": "nse_cm"}],
+            isIndex=True,
+            isDepth=False,
+        )
+        logging.info("Subscribed to LIVE Nifty 50 Spot WebSocket feed!")
 
 def get_upcoming_tuesday_expiries() -> list:
     today = datetime.now(IST).date()
