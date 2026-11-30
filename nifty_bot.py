@@ -256,21 +256,16 @@ class KotakBrokerGateway:
         if not KOTAK_CONSUMER_KEY or not KOTAK_TOTP_SECRET:
             logging.info("Gateway running in PAPER_MODE = True (Simulated feed).")
             return
-        import asyncio
         import pyotp
-        from kotakneoapi import KotakNeoClient
-        self.loop = asyncio.new_event_loop()
-        asyncio.set_event_loop(self.loop)
-        self.client = KotakNeoClient(consumer_key=KOTAK_CONSUMER_KEY.strip())
+        from neo_api_client import NeoAPI
+        self.client = NeoAPI(consumer_key=KOTAK_CONSUMER_KEY.strip(), environment="prod")
         totp_now = pyotp.TOTP(KOTAK_TOTP_SECRET.strip()).now()
-        self.loop.run_until_complete(
-            self.client.totp_login(
-                mobile_number=KOTAK_MOBILE_NUMBER.strip(),
-                ucc=KOTAK_UCC.strip(),
-                totp=totp_now,
-            )
+        self.client.totp_login(
+            mobile_number=KOTAK_MOBILE_NUMBER.strip(),
+            ucc=KOTAK_UCC.strip(),
+            totp=totp_now,
         )
-        self.loop.run_until_complete(self.client.totp_validate(mpin=KOTAK_MPIN.strip()))
+        self.client.totp_validate(mpin=KOTAK_MPIN.strip())
         logging.info("Connected to Kotak Neo Live API successfully (Mode: PAPER_MODE).")
 
     def is_feed_healthy(self, check_option: bool = False) -> bool:
