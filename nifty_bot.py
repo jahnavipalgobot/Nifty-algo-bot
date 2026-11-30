@@ -515,7 +515,31 @@ class KotakLiveFeedManager:
         self.candles_15m = []
         self.current_bucket = None
         self.current_bar = None
+        self.fut_token = None
+        self.fut_symbol = "NIFTY1!"
         self.subscribed_opt_token = None
+        self._preload_300_candles()
+
+    def _preload_300_candles(self):
+        try:
+            import yfinance as yf
+            hist = yf.download("^NSEI", period="15d", interval="15m", progress=False)
+            if hist is not None and not hist.empty:
+                if isinstance(hist.columns, pd.MultiIndex):
+                    hist.columns = hist.columns.get_level_values(0)
+                hist = hist.tail(300)
+                for idx, row in hist.iterrows():
+                    ts = idx.tz_convert(IST) if getattr(idx, "tzinfo", None) else IST.localize(idx)
+                    self.candles_15m.append({
+                        "timestamp": ts.replace(second=0, microsecond=0),
+                        "open": float(row["Open"]),
+                        "high": float(row["High"]),
+                        "low": float(row["Low"]),
+                        "close": float(row["Close"]),
+                    })
+                logging.info(f"Pre-loaded {len(self.candles_15m)} historical 15m candles (TradingView 20 EMA synced).")
+        except Exception as e:
+            logging.warning(f"Historical 300-candle preload notice: {e}")
 
     def _bucket_start(self, dt: datetime) -> datetime:
         return dt.replace(minute=(dt.minute // 15) * 15, second=0, microsecond=0)
@@ -531,6 +555,8 @@ class KotakLiveFeedManager:
             if self.current_bucket is None or bucket > self.current_bucket:
                 if self.current_bar is not None:
                     self.candles_15m.append(self.current_bar)
+                    if len(self.candles_15m) > 350:
+                        self.candles_15m.pop(0)
                 self.current_bucket = bucket
                 self.current_bar = {"timestamp": bucket, "open": ltp, "high": ltp, "low": ltp, "close": ltp}
             else:
@@ -538,11 +564,53 @@ class KotakLiveFeedManager:
                 self.current_bar["low"] = min(self.current_bar["low"], ltp)
                 self.current_bar["close"] = ltp
 
+    def on_option_tick(self, ltp: float):
+        if ltp <= 0:
+            return
+        with self.lock:
+            self.gateway.latest_opt_ltp = float(ltp)
+            self.gateway.last_opt_tick_ts = time.time()
+
     def get_closed_15m_candles(self) -> pd.DataFrame:
         with self.lock:
             if not self.candles_15m:
                 return pd.DataFrame(columns=["timestamp", "open", "high", "low", "close"])
             return pd.DataFrame(self.candles_15m)
+
+    def _resolve_active_nifty_future(self):
+        try:
+            res = self.gateway.client.search_scrip(exchange_segment="nse_fo", symbol="NIFTY")
+            rows = res if isinstance(res, list) else res.get("data", [])
+            futs = [r for r in rows if str(r.get("pInstType", "")).upper() == "FUTIDX"]
+            futs.sort(key=lambda r: int(r.get("lExpiryDate", 9999999999)))
+            if futs:
+                self.fut_token = str(futs[0].get("pSymbol"))
+                self.fut_symbol = str(futs[0].get("pTrdSymbol", "NIFTY_FUT"))
+                logging.info(f"Resolved Current-Month Nifty Future: {self.fut_symbol} (token={self.fut_token})")
+        except Exception as e:
+            logging.warning(f"Nifty Future lookup fallback to Spot index: {e}")
+
+    def subscribe_option_strike(self, strike: int, opt_type: str, expiry_date):
+        if not KOTAK_CONSUMER_KEY or not KOTAK_TOTP_SECRET:
+            return
+        try:
+            exp_str = expiry_date.strftime("%d%b%Y").upper()
+            res = self.gateway.client.search_scrip(
+                exchange_segment="nse_fo", symbol="NIFTY",
+                expiry=exp_str, option_type=opt_type, strike_price=str(strike)
+            )
+            rows = res if isinstance(res, list) else res.get("data", [])
+            if rows:
+                tok = str(rows[0].get("pSymbol"))
+                if tok != self.subscribed_opt_token:
+                    self.subscribed_opt_token = tok
+                    self.gateway.client.subscribe(
+                        instrument_tokens=[{"instrument_token": tok, "exchange_segment": "nse_fo"}],
+                        isIndex=False, isDepth=False,
+                    )
+                    logging.info(f"Subscribed LIVE Option LTP: NIFTY {strike} {opt_type} ({exp_str})")
+        except Exception as e:
+            logging.warning(f"Option LTP subscription notice: {e}")
 
     def start_websocket_stream(self):
         if not KOTAK_CONSUMER_KEY or not KOTAK_TOTP_SECRET:
@@ -554,13 +622,17 @@ class KotakLiveFeedManager:
             threading.Thread(target=_heartbeat, daemon=True).start()
             return
 
+        self._resolve_active_nifty_future()
+
         def _on_message(msg):
             try:
                 ticks = msg if isinstance(msg, list) else msg.get("data", [msg])
                 for t in ticks:
                     tk = str(t.get("tk", ""))
                     ltp = float(t.get("ltp", 0))
-                    if tk == "Nifty 50" or t.get("ts") == "Nifty 50":
+                    if self.fut_token and tk == self.fut_token:
+                        self.on_spot_tick(ltp)
+                    elif not self.fut_token and (tk == "Nifty 50" or t.get("ts") == "Nifty 50"):
                         self.on_spot_tick(ltp)
                     elif self.subscribed_opt_token and tk == self.subscribed_opt_token:
                         self.on_option_tick(ltp)
@@ -568,12 +640,18 @@ class KotakLiveFeedManager:
                 logging.warning(f"Tick parse notice: {err}")
 
         self.gateway.client.on_message = _on_message
-        self.gateway.client.subscribe(
-            instrument_tokens=[{"instrument_token": "Nifty 50", "exchange_segment": "nse_cm"}],
-            isIndex=True,
-            isDepth=False,
-        )
-        logging.info("Subscribed to LIVE Nifty 50 Spot WebSocket feed!")
+        if self.fut_token:
+            self.gateway.client.subscribe(
+                instrument_tokens=[{"instrument_token": self.fut_token, "exchange_segment": "nse_fo"}],
+                isIndex=False, isDepth=False,
+            )
+            logging.info(f"Subscribed to LIVE Current-Month Nifty Futures feed: {self.fut_symbol}!")
+        else:
+            self.gateway.client.subscribe(
+                instrument_tokens=[{"instrument_token": "Nifty 50", "exchange_segment": "nse_cm"}],
+                isIndex=True, isDepth=False,
+            )
+            logging.info("Subscribed to LIVE Nifty 50 Spot fallback feed.")
 
 def get_upcoming_tuesday_expiries() -> list:
     today = datetime.now(IST).date()
