@@ -251,8 +251,11 @@ class KotakBrokerGateway:
         self.last_opt_tick_ts  = 0.0
         self.latest_spot_ltp   = 0.0
         self.latest_opt_ltp    = 0.0
+        self.on_reconnect = None
 
-    def connect(self):
+    def connect(self, force=False):
+        if self.client is not None and not force:
+            return
         if not KOTAK_CONSUMER_KEY or not KOTAK_TOTP_SECRET:
             logging.info("Gateway running in PAPER_MODE = True (Simulated feed).")
             return
@@ -267,16 +270,18 @@ class KotakBrokerGateway:
         )
         self.client.totp_validate(mpin=KOTAK_MPIN.strip())
         logging.info("Connected to Kotak Neo Live API successfully (Mode: PAPER_MODE).")
+        if self.on_reconnect:
+            self.on_reconnect()
 
     def is_feed_healthy(self, check_option: bool = False) -> bool:
         now_ts = time.time()
         if (now_ts - self.last_spot_tick_ts) > STALE_TICK_MAX_SECONDS:
             logging.warning("Guardrail #4 WATCHDOG: Spot tick stale (>3s)! Reconnecting...")
-            self.connect()
+            self.connect(force=True)
             return False
         if check_option and (now_ts - self.last_opt_tick_ts) > STALE_TICK_MAX_SECONDS:
             logging.warning("Guardrail #4 WATCHDOG: Option tick stale (>3s)! Reconnecting...")
-            self.connect()
+            self.connect(force=True)
             return False
         return True
 
@@ -372,7 +377,6 @@ class KotakBrokerGateway:
         # 6. MAIN EXECUTION ENGINE (WITH GUARDRAIL #6 CIRCUIT BREAKER)
 def run_trading_bot(spot_candles_provider, live_expiries_provider, gateway: KotakBrokerGateway):
     lock_fp = acquire_single_instance_lock()
-    gateway.connect()
 
     state = load_active_state()
     preloaded_strikes = None
@@ -658,7 +662,10 @@ class KotakLiveFeedManager:
 
         self._resolve_active_nifty_future()
         self._preload_300_futures_candles()
-        
+        self.gateway.on_reconnect = self.attach_and_subscribe
+        self.attach_and_subscribe()
+
+    def attach_and_subscribe(self):
         def _on_message(msg):
             try:
                 ticks = msg if isinstance(msg, list) else msg.get("data", [msg])
@@ -674,34 +681,24 @@ class KotakLiveFeedManager:
             except Exception as err:
                 logging.warning(f"Tick parse notice: {err}")
 
-        self.gateway.client.on_message = _on_message
+        c = self.gateway.client
+        c.on_message = _on_message
+        c.on_error = lambda e: logging.warning(f"WS error: {e}")
+        c.on_close = lambda m: logging.warning(f"WS closed: {m}")
+        c.on_open = lambda m: logging.info("WS open")
+
         if self.fut_token:
-            self.gateway.client.subscribe(
+            c.subscribe(
                 instrument_tokens=[{"instrument_token": self.fut_token, "exchange_segment": "nse_fo"}],
                 isIndex=False, isDepth=False,
             )
             logging.info(f"Subscribed to LIVE Current-Month Nifty Futures feed: {self.fut_symbol}!")
         else:
-            self.gateway.client.subscribe(
+            c.subscribe(
                 instrument_tokens=[{"instrument_token": "Nifty 50", "exchange_segment": "nse_cm"}],
                 isIndex=True, isDepth=False,
             )
             logging.info("Subscribed to LIVE Nifty 50 Spot fallback feed.")
-
-def get_upcoming_tuesday_expiries() -> list:
-    today = datetime.now(IST).date()
-    return [today + timedelta(days=d) for d in range(1, 35) if (today + timedelta(days=d)).weekday() == 1]
-
-if __name__ == "__main__":
-    gw = KotakBrokerGateway(paper_mode=PAPER_MODE)
-    feed = KotakLiveFeedManager(gw)
-    gw.connect()
-    feed.start_websocket_stream()
-    run_trading_bot(
-        spot_candles_provider=feed.get_closed_15m_candles,
-        live_expiries_provider=get_upcoming_tuesday_expiries,
-        gateway=gw,
-    )
 
 def get_upcoming_tuesday_expiries() -> list:
     today = datetime.now(IST).date()
