@@ -1,4 +1,5 @@
 import os
+import re
 import sys
 import csv
 import json
@@ -619,7 +620,9 @@ class KotakLiveFeedManager:
         try:
             res = self.gateway.client.search_scrip(exchange_segment="nse_fo", symbol="NIFTY")
             rows = res if isinstance(res, list) else res.get("data", [])
-            futs = [r for r in rows if str(r.get("pInstType", "")).upper() == "FUTIDX"]
+            futs = [r for r in rows
+                    if str(r.get("pInstType", "")).upper() == "FUTIDX"
+                    and re.fullmatch(r"NIFTY\d{2}[A-Z]{3}FUT", str(r.get("pTrdSymbol", "")))]
             futs.sort(key=lambda r: int(r.get("lExpiryDate", 9999999999)))
             if futs:
                 self.fut_token = str(futs[0].get("pSymbol"))
