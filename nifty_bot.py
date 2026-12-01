@@ -665,8 +665,7 @@ class KotakLiveFeedManager:
 
         self._resolve_active_nifty_future()
         self._preload_300_futures_candles()
-        self.gateway.on_reconnect = self.attach_and_subscribe
-        self.attach_and_subscribe()
+        threading.Thread(target=self._poll_quotes_loop, daemon=True).start()
 
     def attach_and_subscribe(self):
         def _on_message(msg):
@@ -702,7 +701,32 @@ class KotakLiveFeedManager:
                 isIndex=True, isDepth=False,
             )
             logging.info("Subscribed to LIVE Nifty 50 Spot fallback feed.")
-
+def _poll_quotes_loop(self):
+        logged_sample = False
+        while True:
+            try:
+                toks = []
+                if self.fut_token:
+                    toks.append({"instrument_token": self.fut_token, "exchange_segment": "nse_fo"})
+                if self.subscribed_opt_token:
+                    toks.append({"instrument_token": self.subscribed_opt_token, "exchange_segment": "nse_fo"})
+                if toks:
+                    resp = self.gateway.client.quotes(instrument_tokens=toks, quote_type="ltp")
+                    if not logged_sample:
+                        logging.info(f"QUOTES sample: {str(resp)[:400]}")
+                        logged_sample = True
+                    rows = resp if isinstance(resp, list) else (resp.get("data") or resp.get("message") or [])
+                    for r in rows:
+                        tk = str(r.get("instrument_token") or r.get("exchange_token") or "")
+                        ltp = float(r.get("ltp") or r.get("last_traded_price") or 0)
+                        if self.fut_token and tk == self.fut_token:
+                            self.on_spot_tick(ltp)
+                        elif self.subscribed_opt_token and tk == self.subscribed_opt_token:
+                            self.on_option_tick(ltp)
+            except Exception as e:
+                logging.warning(f"Quotes poll notice: {e}")
+            time.sleep(1.0)
+            
 def get_upcoming_tuesday_expiries() -> list:
     today = datetime.now(IST).date()
     return [today + timedelta(days=d) for d in range(1, 35) if (today + timedelta(days=d)).weekday() == 1]
