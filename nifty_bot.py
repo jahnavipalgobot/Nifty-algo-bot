@@ -509,7 +509,7 @@ def run_trading_bot(spot_candles_provider, live_expiries_provider, gateway: Kota
                         if sig in ("BUY_CE", "BUY_PE"):
                             if not preloaded_strikes:
                                 preloaded_strikes = preload_itm_strikes(
-                                    gateway.latest_spot_ltp, now_dt.date(), live_expiries_provider()
+                                    gateway.strike_reference_price(), now_dt.date(), live_expiries_provider()
                                 )
                             pos_type = "CE" if sig == "BUY_CE" else "PE"
                             strike = preloaded_strikes["ce_strike"] if pos_type == "CE" else preloaded_strikes["pe_strike"]
@@ -517,7 +517,7 @@ def run_trading_bot(spot_candles_provider, live_expiries_provider, gateway: Kota
                             opt_ltp = gateway.fetch_ltp(opt_token)
                             if opt_ltp <= 0:
                                 raise RuntimeError(f"No option price for {symbol}")
-                            gateway.latest_opt_ltp = opt_ltp
+                            gateway.strike_reference_price() = opt_ltp
                             order_info = gateway.enter_nrml_with_server_sl(symbol, opt_ltp)
                             gateway.active_opt_token = opt_token
                             
@@ -715,6 +715,7 @@ class KotakLiveFeedManager:
 
         self._resolve_active_nifty_future()
         threading.Thread(target=self._poll_quotes_loop,daemon=True).start()
+        threading.Thread(target=self._poll_index_loop,daemon=True).start()
         time.sleep(3)
         self._preload_300_futures_candles()
         try:
