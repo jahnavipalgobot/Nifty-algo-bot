@@ -255,6 +255,9 @@ class KotakBrokerGateway:
         self.latest_spot_ltp   = 0.0
         self.latest_opt_ltp    = 0.0
         self.on_reconnect = None
+        self.active_opt_token=None
+        self.index_ltp=0.0
+        self.index_ts=0.0
 
     def connect(self, force=False):
         if self.client is not None and not force:
