@@ -554,9 +554,9 @@ class KotakLiveFeedManager:
                 logging.warning(f"Kotak Futures historical endpoint notice: {e}")
 
         try:
-            url = "https://yahoo.com"
+            url = "https://query1.finance.yahoo.com/v8/finance/chart/%5ENSEI?interval=15m&range=10d"
             r = requests.get(url, headers={"User-Agent": "Mozilla/5.0"}, timeout=8).json()
-            res = r["chart"]["result"]
+            res = r["chart"]["result"][0]
             ts_list = res["timestamp"]
             q = res["indicators"]["quote"]
             raw = []
@@ -664,8 +664,9 @@ class KotakLiveFeedManager:
             return
 
         self._resolve_active_nifty_future()
+        threading.Thread(target=self._poll_quotes_loop,daemon=True).start()
+        time.sleep(3)
         self._preload_300_futures_candles()
-        threading.Thread(target=self._poll_quotes_loop, daemon=True).start()
 
     def attach_and_subscribe(self):
         def _on_message(msg):
