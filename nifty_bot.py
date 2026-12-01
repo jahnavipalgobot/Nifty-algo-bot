@@ -303,7 +303,7 @@ class KotakBrokerGateway:
             logging.warning(f"fetch_ltp notice: {e}")
         return 0.0
         
-      def resolve_option(self, strike: int, opt_type: str, expiry_date):
+    def resolve_option(self, strike: int, opt_type: str, expiry_date):
         exp_str = expiry_date.strftime("%d%b%Y").upper()
         res = self.client.search_scrip(
             exchange_segment="nse_fo", symbol="NIFTY",
@@ -316,7 +316,7 @@ class KotakBrokerGateway:
                 return str(r["pTrdSymbol"]), str(r["pSymbol"])
         raise RuntimeError(f"Option not found: NIFTY {strike} {opt_type} {exp_str}")  
           
-       index_ltp = 0.0
+    index_ltp = 0.0
     index_ts = 0.0
 
     def strike_reference_price(self) -> float:
