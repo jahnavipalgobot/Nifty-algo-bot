@@ -131,7 +131,7 @@ def compute_spot_ha_ema(spot_df: pd.DataFrame) -> pd.DataFrame:
     df = spot_df.copy()
     df["ha_close"] = (df["open"] + df["high"] + df["low"] + df["close"]) / 4.0
 
-    ha_open = [df["open"].iloc]
+    ha_open = [df["open"].iloc[0]]
     for i in range(1, len(df)):
         ha_open.append((ha_open[i - 1] + df["ha_close"].iloc[i - 1]) / 2.0)
     df["ha_open"] = ha_open
@@ -558,7 +558,7 @@ class KotakLiveFeedManager:
             r = requests.get(url, headers={"User-Agent": "Mozilla/5.0"}, timeout=8).json()
             res = r["chart"]["result"][0]
             ts_list = res["timestamp"]
-            q = res["indicators"]["quote"]
+            q = res["indicators"]["quote"][0]
             raw = []
             for i in range(max(0, len(ts_list) - 300), len(ts_list)):
                 if q["close"][i] is None:
