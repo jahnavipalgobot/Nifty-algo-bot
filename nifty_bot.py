@@ -171,6 +171,8 @@ def preload_itm_strikes(spot_price: float, today: date, live_expiries: list) -> 
     return {
         "expiry": chosen_expiry,
         "product_type": PRODUCT_TYPE,
+        "ce_strike":ce_strike,
+        "pe_strike":pe_strike,
         "CE_symbol": f"NIFTY{exp_tag}{ce_strike}CE",
         "PE_symbol": f"NIFTY{exp_tag}{pe_strike}PE",
     }
@@ -300,6 +302,27 @@ class KotakBrokerGateway:
         except Exception as e:
             logging.warning(f"fetch_ltp notice: {e}")
         return 0.0
+        
+      def resolve_option(self, strike: int, opt_type: str, expiry_date):
+        exp_str = expiry_date.strftime("%d%b%Y").upper()
+        res = self.client.search_scrip(
+            exchange_segment="nse_fo", symbol="NIFTY",
+            expiry=exp_str, option_type=opt_type, strike_price=str(strike),
+        )
+        rows = res if isinstance(res, list) else (res.get("data") or [])
+        want = f"{strike}{opt_type}"
+        for r in rows:
+            if str(r.get("pTrdSymbol", "")).endswith(want):
+                return str(r["pTrdSymbol"]), str(r["pSymbol"])
+        raise RuntimeError(f"Option not found: NIFTY {strike} {opt_type} {exp_str}")  
+          
+       index_ltp = 0.0
+    index_ts = 0.0
+
+    def strike_reference_price(self) -> float:
+        if self.index_ltp > 0 and (time.time() - self.index_ts) < 10:
+            return self.index_ltp
+        raise RuntimeError("Nifty index price unavailable, skipping strike selection")
         
     def has_open_broker_position(self, symbol: str) -> bool:
         if self.paper_mode:
@@ -475,6 +498,7 @@ def run_trading_bot(spot_candles_provider, live_expiries_provider, gateway: Kota
                         )
                         clear_active_state()
                         state = {"in_trade": False}
+                        gateway.active_opt_token=None
 
                 if not state.get("in_trade") and (now_dt.minute % 15 == 0) and (now_dt.second == 0):
                     if is_entry_window_open(now_dt.time()) and gateway.is_feed_healthy(check_option=False):
@@ -488,9 +512,15 @@ def run_trading_bot(spot_candles_provider, live_expiries_provider, gateway: Kota
                                     gateway.latest_spot_ltp, now_dt.date(), live_expiries_provider()
                                 )
                             pos_type = "CE" if sig == "BUY_CE" else "PE"
-                            symbol = preloaded_strikes["CE_symbol"] if pos_type == "CE" else preloaded_strikes["PE_symbol"]
-
-                            order_info = gateway.enter_nrml_with_server_sl(symbol, gateway.latest_opt_ltp)
+                            strike = preloaded_strikes["ce_strike"] if pos_type == "CE" else preloaded_strikes["pe_strike"]
+                            symbol, opt_token = gateway.resolve_option(strike, pos_type, preloaded_strikes["expiry"])
+                            opt_ltp = gateway.fetch_ltp(opt_token)
+                            if opt_ltp <= 0:
+                                raise RuntimeError(f"No option price for {symbol}")
+                            gateway.latest_opt_ltp = opt_ltp
+                            order_info = gateway.enter_nrml_with_server_sl(symbol, opt_ltp)
+                            gateway.active_opt_token = opt_token
+                            
                             state = {
                                 "in_trade": True,
                                 "session": get_session_tag(now_dt.time()),
@@ -627,9 +657,14 @@ class KotakLiveFeedManager:
 
     def get_closed_15m_candles(self) -> pd.DataFrame:
         with self.lock:
-            if not self.candles_15m:
+            bars = list(self.candles_15m)
+            if self.current_bar is not None and self.current_bucket is not None:
+                bucket_end = self.current_bucket + timedelta(minutes=15)
+                if datetime.now(IST) >= bucket_end - timedelta(seconds=2):
+                    bars.append(self.current_bar)
+            if not bars:
                 return pd.DataFrame(columns=["timestamp", "open", "high", "low", "close"])
-            return pd.DataFrame(self.candles_15m)
+            return pd.DataFrame(bars)
 
     def _resolve_active_nifty_future(self):
         try:
@@ -729,6 +764,7 @@ class KotakLiveFeedManager:
         logged_sample = False
         while True:
             try:
+                self.subscribed_opt_token=self.gateway.active_opt_taken
                 toks = []
                 if self.fut_token:
                     toks.append({"instrument_token": self.fut_token, "exchange_segment": "nse_fo"})
@@ -750,7 +786,29 @@ class KotakLiveFeedManager:
             except Exception as e:
                 logging.warning(f"Quotes poll notice: {e}")
             time.sleep(1.0)
-            
+
+    def _poll_index_loop(self):
+        logged = False
+        while True:
+            try:
+                resp = self.gateway.client.quotes(
+                    instrument_tokens=[{"instrument_token": "Nifty 50", "exchange_segment": "nse_cm"}],
+                    quote_type="ltp",
+                )
+                if not logged:
+                    logging.info(f"INDEX sample: {str(resp)[:300]}")
+                    logged = True
+                rows = resp if isinstance(resp, list) else (resp.get("data") or [])
+                for r in rows:
+                    ltp = float(r.get("ltp") or 0)
+                    fut = self.gateway.latest_spot_ltp
+                    if ltp > 0 and (fut <= 0 or abs(ltp - fut) < 400):
+                        self.gateway.index_ltp = ltp
+                        self.gateway.index_ts = time.time()
+                        break
+            except Exception as e:
+                logging.warning(f"Index poll notice: {e}")
+            time.sleep(2.0)
 def get_upcoming_tuesday_expiries() -> list:
     today = datetime.now(IST).date()
     return [today + timedelta(days=d) for d in range(1, 35) if (today + timedelta(days=d)).weekday() == 1]
