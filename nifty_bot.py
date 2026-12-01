@@ -285,7 +285,22 @@ class KotakBrokerGateway:
             self.connect(force=True)
             return False
         return True
-
+    active_opt_token = None
+    
+    def fetch_ltp(self, token: str) -> float:
+        try:
+            resp = self.client.quotes(
+                instrument_tokens=[{"instrument_token": str(token), "exchange_segment": "nse_fo"}],
+                quote_type="ltp",
+            )
+            rows = resp if isinstance(resp, list) else (resp.get("data") or [])
+            for r in rows:
+                if str(r.get("exchange_token")) == str(token):
+                    return float(r.get("ltp") or 0)
+        except Exception as e:
+            logging.warning(f"fetch_ltp notice: {e}")
+        return 0.0
+        
     def has_open_broker_position(self, symbol: str) -> bool:
         if self.paper_mode:
             return False
