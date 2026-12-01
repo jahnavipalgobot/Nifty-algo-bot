@@ -667,6 +667,14 @@ class KotakLiveFeedManager:
         threading.Thread(target=self._poll_quotes_loop,daemon=True).start()
         time.sleep(3)
         self._preload_300_futures_candles()
+        try:
+            _exp = get_upcoming_tuesday_expiries()[0].strftime("%d%b%Y").upper()
+            _r = self.gateway.client.search_scrip(
+                exchange_segment="nse_fo", symbol="NIFTY",
+                expiry=_exp, option_type="CE", strike_price="26000")
+            logging.info(f"OPT SAMPLE ({_exp}): {str(_r)[:600]}")
+        except Exception as e:
+            logging.warning(f"OPT SAMPLE failed: {e}")
 
     def attach_and_subscribe(self):
         def _on_message(msg):
