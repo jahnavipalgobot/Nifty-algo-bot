@@ -517,7 +517,7 @@ def run_trading_bot(spot_candles_provider, live_expiries_provider, gateway: Kota
                             opt_ltp = gateway.fetch_ltp(opt_token)
                             if opt_ltp <= 0:
                                 raise RuntimeError(f"No option price for {symbol}")
-                            gateway.strike_reference_price() = opt_ltp
+                            gateway.latest_opt_ltp = opt_ltp
                             order_info = gateway.enter_nrml_with_server_sl(symbol, opt_ltp)
                             gateway.active_opt_token = opt_token
                             
