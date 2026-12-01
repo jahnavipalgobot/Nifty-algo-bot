@@ -613,10 +613,11 @@ class KotakLiveFeedManager:
                     continue
                 ts = datetime.fromtimestamp(ts_list[i], tz=IST).replace(second=0, microsecond=0)
                 raw.append({"timestamp": ts, "open": float(q["open"][i]), "high": float(q["high"][i]), "low": float(q["low"][i]), "close": float(q["close"][i])})
+            raw=[c for c in raw if c["timestamp"]<self._bucket_start(datetime.now(IST))]
             if raw:
                 spot_ref = raw[-1]["close"]
                 fut_ref = self.gateway.latest_spot_ltp if self.gateway.latest_spot_ltp > 0 else spot_ref
-                basis = fut_ref - spot_ref
+                basis = 0.0
                 self.candles_15m = [{
                     "timestamp": c["timestamp"],
                     "open": round(c["open"] + basis, 2),
@@ -768,7 +769,7 @@ class KotakLiveFeedManager:
         logged_sample = False
         while True:
             try:
-                self.subscribed_opt_token=self.gateway.active_opt_taken
+                self.subscribed_opt_token=self.gateway.active_opt_token
                 toks = []
                 if self.fut_token:
                     toks.append({"instrument_token": self.fut_token, "exchange_segment": "nse_fo"})
@@ -784,7 +785,7 @@ class KotakLiveFeedManager:
                         tk = str(r.get("instrument_token") or r.get("exchange_token") or "")
                         ltp = float(r.get("ltp") or r.get("last_traded_price") or 0)
                         if self.fut_token and tk == self.fut_token:
-                            self.on_spot_tick(ltp)
+                            pass
                         elif self.subscribed_opt_token and tk == self.subscribed_opt_token:
                             self.on_option_tick(ltp)
             except Exception as e:
@@ -805,14 +806,14 @@ class KotakLiveFeedManager:
                 rows = resp if isinstance(resp, list) else (resp.get("data") or [])
                 for r in rows:
                     ltp = float(r.get("ltp") or 0)
-                    fut = self.gateway.latest_spot_ltp
-                    if ltp > 0 and (fut <= 0 or abs(ltp - fut) < 400):
+                    if ltp > 0:
                         self.gateway.index_ltp = ltp
                         self.gateway.index_ts = time.time()
+                        self.on_spot_tick(ltp)
                         break
             except Exception as e:
                 logging.warning(f"Index poll notice: {e}")
-            time.sleep(2.0)
+            time.sleep(1.0)
 def get_upcoming_tuesday_expiries() -> list:
     today = datetime.now(IST).date()
     return [today + timedelta(days=d) for d in range(1, 35) if (today + timedelta(days=d)).weekday() == 1]
