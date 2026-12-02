@@ -37,7 +37,7 @@ STALE_TICK_MAX_SECONDS = 3.0
 DAILY_MAX_LOSS_RUPEES  = -4000.00
 MAX_CONSECUTIVE_ERRORS = 2
 MAX_STOP_LOSSES_PER_DAY=2
-MIN_EMA_GAP_PTS=10
+MIN_EMA_GAP_PTS=3
 
 LOCK_FILE_PATH  = "bot.lock"
 STATE_FILE_PATH = "active_trade.json"
@@ -53,7 +53,7 @@ S2_LAST_ENTRY  = dtime(13, 15, 0)
 S2_HARD_EXIT   = dtime(13, 29, 59)
 
 S3_FIRST_ENTRY = dtime(13, 45, 0)
-S3_LAST_ENTRY  = dtime(15, 0, 0)
+S3_LAST_ENTRY  = dtime(14, 45, 0)
 S3_HARD_EXIT   = dtime(15, 14, 59)
 
 # 2. GUARDRAIL #7: LOGGING, TELEGRAM & AUTO-CSV
@@ -194,6 +194,7 @@ def check_entry_signal(ha_df: pd.DataFrame, next_open_time: dtime) -> str:
         and bar["ema_20"] > prev["ema_20"]
         and bar["ha_low"] > bar["ema_20"]
         and lower_wick <= WICK_TOLERANCE
+        and(bar["ha_low"]-bar["ema_20"])>=MIN_EMA_GAP_PTS
     ):
         return "BUY_CE"
 
@@ -202,6 +203,7 @@ def check_entry_signal(ha_df: pd.DataFrame, next_open_time: dtime) -> str:
         and bar["ema_20"] < prev["ema_20"]
         and bar["ha_high"] < bar["ema_20"]
         and upper_wick <= WICK_TOLERANCE
+        and(bar["ema_20"]-bar["ha_high"])>=MIN_EMA_GAP_PTS
     ):
         return "BUY_PE"
 
@@ -425,6 +427,8 @@ def run_trading_bot(spot_candles_provider, live_expiries_provider, gateway: Kota
     state = load_active_state()
     preloaded_strikes = None
     daily_pnl = 0.0
+    sl_hits_today=0
+    kill_switch=False
     consecutive_errors = 0
     last_processed_second = None
 
