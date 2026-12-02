@@ -508,6 +508,11 @@ def run_trading_bot(spot_candles_provider, live_expiries_provider, gateway: Kota
                         clear_active_state()
                         state = {"in_trade": False}
                         gateway.active_opt_token=None
+                        if exit_reason == "STOP_LOSS_HIT":
+                            sl_hits_today += 1
+                            if sl_hits_today >= MAX_STOP_LOSSES_PER_DAY:
+                                kill_switch = True
+                                send_alert("KILL SWITCH: 2 stop losses hit today. No more trades. Bot shutting down.")
 
                 if not state.get("in_trade") and (now_dt.minute % 15 == 0) and (now_dt.second == 0):
                     if is_entry_window_open(now_dt.time()) and gateway.is_feed_healthy(check_option=False):
