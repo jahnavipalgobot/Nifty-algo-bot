@@ -25,7 +25,7 @@ jobs:
           python-version: '3.11'
 
       - name: Install Required Libraries
-        run: pip install pandas requests pyotp "git+https://github.com/Kotak-neo/Kotak-neo-api-v2.git@v2.0.2#egg=neo_api_client"
+        run: pip install pandas requests pyotp kotakneoapi
 
       - name: Run Nifty 50 Bot
         env:
