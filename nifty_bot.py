@@ -845,7 +845,8 @@ class KotakLiveFeedManager:
                 isIndex=True, isDepth=False,
             )
             logging.info("Subscribed to LIVE Nifty 50 Spot fallback feed.")
-        def _poll_quotes_loop(self):
+            
+ def _poll_quotes_loop(self):
             logged_sample = False
               while True:
             try:
@@ -895,7 +896,7 @@ class KotakLiveFeedManager:
                         break
             except Exception as e:
                 logging.warning(f"Index poll notice: {e}")
-            time.sleep(2.0)
+            time.sleep(2.0)       
 def get_upcoming_tuesday_expiries() -> list:
     today = datetime.now(IST).date()
     return [today + timedelta(days=d) for d in range(1, 35) if (today + timedelta(days=d)).weekday() == 1]
