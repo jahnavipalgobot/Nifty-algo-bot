@@ -522,7 +522,7 @@ def run_trading_bot(spot_candles_provider, live_expiries_provider, gateway: Kota
                         spot_df = spot_candles_provider()
                         ha_df = compute_spot_ha_ema(spot_df)
                         closed_bar = ha_df.iloc[-1]
-                                        ltp_now = gateway.latest_opt_ltp
+                    ltp_now = gateway.latest_opt_ltp
                     if ltp_now > state.get("peak_price", state["entry_price"]):
                         state["peak_price"] = ltp_now
                         state["sl_price"] = update_trailing_stop(
