@@ -38,6 +38,13 @@ DAILY_MAX_LOSS_RUPEES  = -4000.00
 MAX_CONSECUTIVE_ERRORS = 2
 MAX_STOP_LOSSES_PER_DAY=2
 MIN_EMA_GAP_PTS=3
+ATR_PERIOD = 14
+ATR_ON_HA = True          # True = ATR from Heikin Ashi candles, False = real candles
+EMA_FLAT_LOOKBACK = 3
+EMA_FLAT_ATR_MULT = 0.6   # Rule 1: EMA flat
+STRETCH_ATR_MULT = 3.0    # Rule 2: stretched
+SL_STEP_PTS = 28          # stop moves up every 28 points
+GIVEBACK_FRACTION = 0.50  # exit if 50% of peak profit is given back
 
 LOCK_FILE_PATH  = "bot.lock"
 STATE_FILE_PATH = "active_trade.json"
@@ -141,6 +148,15 @@ def compute_spot_ha_ema(spot_df: pd.DataFrame) -> pd.DataFrame:
     df["ha_high"] = df[["high", "ha_open", "ha_close"]].max(axis=1)
     df["ha_low"]  = df[["low", "ha_open", "ha_close"]].min(axis=1)
     df["ema_20"]  = df["ha_close"].ewm(span=EMA_PERIOD, adjust=False).mean()
+
+    if ATR_ON_HA:
+        h, l, c = df["ha_high"], df["ha_low"], df["ha_close"]
+    else:
+        h, l, c = df["high"], df["low"], df["close"]
+    pc = c.shift(1)
+    tr = pd.concat([h - l, (h - pc).abs(), (l - pc).abs()], axis=1).max(axis=1)
+    df["atr_14"] = tr.ewm(alpha=1 / ATR_PERIOD, adjust=False).mean()
+
     return df
 
 def is_entry_window_open(entry_time: dtime) -> bool:
@@ -180,7 +196,7 @@ def preload_itm_strikes(spot_price: float, today: date, live_expiries: list) -> 
     }
 
 def check_entry_signal(ha_df: pd.DataFrame, next_open_time: dtime) -> str:
-    if len(ha_df) < 2 or not is_entry_window_open(next_open_time):
+    if len(ha_df) < EMA_FLAT_LOOKBACK + 2 or not is_entry_window_open(next_open_time):
         return "NONE"
 
     bar  = ha_df.iloc[-1]
@@ -189,31 +205,60 @@ def check_entry_signal(ha_df: pd.DataFrame, next_open_time: dtime) -> str:
     lower_wick = round(abs(bar["ha_open"] - bar["ha_low"]), 2)
     upper_wick = round(abs(bar["ha_high"] - bar["ha_open"]), 2)
 
+    raw = "NONE"
     if (
         bar["ha_close"] > bar["ha_open"]
         and bar["ema_20"] > prev["ema_20"]
         and bar["ha_low"] > bar["ema_20"]
         and lower_wick <= WICK_TOLERANCE
-        and(bar["ha_low"]-bar["ema_20"])>=MIN_EMA_GAP_PTS
+        and (bar["ha_low"] - bar["ema_20"]) >= MIN_EMA_GAP_PTS
     ):
-        return "BUY_CE"
-
-    if (
+        raw = "BUY_CE"
+    elif (
         bar["ha_close"] < bar["ha_open"]
         and bar["ema_20"] < prev["ema_20"]
         and bar["ha_high"] < bar["ema_20"]
         and upper_wick <= WICK_TOLERANCE
-        and(bar["ema_20"]-bar["ha_high"])>=MIN_EMA_GAP_PTS
+        and (bar["ema_20"] - bar["ha_high"]) >= MIN_EMA_GAP_PTS
     ):
-        return "BUY_PE"
+        raw = "BUY_PE"
 
-    return "NONE"
+    if raw == "NONE":
+        return "NONE"
+
+    atr = bar["atr_14"]
+    if pd.isna(atr) or atr <= 0:
+        return "NONE"
+
+    # Rule 1: EMA flat
+    ema_move = abs(bar["ema_20"] - ha_df["ema_20"].iloc[-1 - EMA_FLAT_LOOKBACK])
+    if ema_move < EMA_FLAT_ATR_MULT * atr:
+        logging.info(f"FILTER BLOCK {raw}: EMA flat | move={ema_move:.2f} < {EMA_FLAT_ATR_MULT}xATR({atr:.2f})")
+        return "NONE"
+
+    # Rule 2: stretched
+    if raw == "BUY_CE":
+        dist = bar["close"] - bar["ema_20"]
+    else:
+        dist = bar["ema_20"] - bar["close"]
+    if dist > STRETCH_ATR_MULT * atr:
+        logging.info(f"FILTER BLOCK {raw}: stretched | dist={dist:.2f} > {STRETCH_ATR_MULT}xATR({atr:.2f})")
+        return "NONE"
+
+    logging.info(f"SIGNAL OK {raw} | ema_move={ema_move:.2f} dist={dist:.2f} atr={atr:.2f}")
+    return raw
 
 def get_stop_loss_price(entry_price: float) -> tuple:
     sl_28 = round(entry_price - 28, 2)
     if int(sl_28) % 5 == 0:
         return round(entry_price - 30, 2), 30
     return sl_28, 28
+
+def update_trailing_stop(entry_price: float, peak_price: float, sl_price: float) -> float:
+    steps = int((peak_price - entry_price) // SL_STEP_PTS)
+    if steps >= 1:
+        sl_price = max(sl_price, entry_price + (steps - 1) * SL_STEP_PTS)
+    return round(sl_price, 2)
 
 def check_exit_triggers(
     pos_type: str,
@@ -222,14 +267,23 @@ def check_exit_triggers(
     ltp: float,
     now_dt: datetime,
     closed_spot_bar=None,
+    peak_price=None,
 ):
     now_time = now_dt.time()
 
-    if ltp <= sl_price:
-        return "STOP_LOSS_HIT"
+    if ltp > 0:
+        # Exit 1: stop loss (trails up in 28-point steps)
+        if ltp <= sl_price:
+            return "STOP_LOSS_HIT" if sl_price < entry_price else "TRAIL_STOP_HIT"
 
-    if (ltp - entry_price) * LOT_SIZE >= TARGET_RUPEES:
-        return "TARGET_9800_HIT"
+        # Exit 2: 50% give-back, only after +28 profit
+        peak = peak_price if peak_price else entry_price
+        profit_at_peak = peak - entry_price
+        if profit_at_peak >= SL_STEP_PTS and ltp <= peak - GIVEBACK_FRACTION * profit_at_peak:
+            return "GIVEBACK_50_EXIT"
+
+        if (ltp - entry_price) * LOT_SIZE >= TARGET_RUPEES:
+            return "TARGET_9800_HIT"
 
     if dtime(11, 29, 59) <= now_time < dtime(11, 30, 0):
         return "HARD_EXIT_11_29_59"
@@ -467,6 +521,13 @@ def run_trading_bot(spot_candles_provider, live_expiries_provider, gateway: Kota
                         ha_df = compute_spot_ha_ema(spot_df)
                         closed_bar = ha_df.iloc[-1]
 
+                    ltp_now = gateway.latest_opt_ltp
+                    if ltp_now > state.get("peak_price", state["entry_price"]):
+                        state["peak_price"] = ltp_now
+                        state["sl_price"] = update_trailing_stop(
+                            state["entry_price"], ltp_now, state["sl_price"]
+                        )
+                        save_active_state(state)
                     exit_reason = check_exit_triggers(
                         pos_type=state["pos_type"],
                         entry_price=state["entry_price"],
@@ -474,6 +535,7 @@ def run_trading_bot(spot_candles_provider, live_expiries_provider, gateway: Kota
                         ltp=gateway.latest_opt_ltp,
                         now_dt=now_dt,
                         closed_spot_bar=closed_bar,
+                        peak_price=state.get("peak_price", state["entry_price"]),
                     )
 
                     if exit_reason:
@@ -545,6 +607,8 @@ def run_trading_bot(spot_candles_provider, live_expiries_provider, gateway: Kota
                                 "sl_price": order_info["sl_price"],
                                 "sl_pts": order_info["sl_pts"],
                                 "sl_order_id": order_info["sl_order_id"],
+                                "peak_price": order_info["fill_price"],
+                                "opt_token": opt_token,
                             }
                             save_active_state(state)
                             send_alert(
