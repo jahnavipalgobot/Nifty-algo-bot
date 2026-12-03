@@ -86,7 +86,7 @@ def log_trade_to_csv(row: dict):
     fieldnames = [
         "Date", "Mode", "Session", "Product", "Symbol", "Side",
         "Entry_Time", "Entry_Price", "SL_Price", "SL_Pts",
-        "Exit_Time", "Exit_Price", "Exit_Reason", "PnL_Rs"
+        "Exit_Time", "Exit_Price", "Exit_Reason", "PnL_Rs", "Peak_Price"
     ]
     with open(CSV_LOG_PATH, mode="a", newline="") as f:
         writer = csv.DictWriter(f, fieldnames=fieldnames)
@@ -479,6 +479,8 @@ def run_trading_bot(spot_candles_provider, live_expiries_provider, gateway: Kota
     lock_fp = acquire_single_instance_lock()
 
     state = load_active_state()
+    if state.get("in_trade"):
+        gateway.active_opt_token = state.get("opt_token")
     preloaded_strikes = None
     daily_pnl = 0.0
     sl_hits_today=0
@@ -562,6 +564,7 @@ def run_trading_bot(spot_candles_provider, live_expiries_provider, gateway: Kota
                             "Exit_Price": exit_price,
                             "Exit_Reason": exit_reason,
                             "PnL_Rs": pnl,
+                            "Peak_Price": state.get("peak_price"),
                         })
                         send_alert(
                             f"EXIT ({exit_reason}) | {state['symbol']} | "
@@ -576,7 +579,7 @@ def run_trading_bot(spot_candles_provider, live_expiries_provider, gateway: Kota
                                 kill_switch = True
                                 send_alert("KILL SWITCH: 2 stop losses hit today. No more trades. Bot shutting down.")
 
-                if not state.get("in_trade") and (now_dt.minute % 15 == 0) and (now_dt.second == 0):
+                if not state.get("in_trade") and not kill_switch and (now_dt.minute % 15 == 0) and (now_dt.second == 0):
                     if is_entry_window_open(now_dt.time()) and gateway.is_feed_healthy(check_option=False):
                         spot_df = spot_candles_provider()
                         ha_df = compute_spot_ha_ema(spot_df)
