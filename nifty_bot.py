@@ -1,3 +1,4 @@
+import threading
 import os
 import re
 import sys
@@ -316,6 +317,7 @@ class KotakBrokerGateway:
         self.active_opt_token=None
         self.index_ltp=0.0
         self.index_ts=0.0
+        self.api_lock = threading.Lock()
 
     def connect(self, force=False):
         if self.client is not None and not force:
