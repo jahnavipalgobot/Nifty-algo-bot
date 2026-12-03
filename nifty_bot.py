@@ -196,7 +196,7 @@ def preload_itm_strikes(spot_price: float, today: date, live_expiries: list) -> 
     }
 
 def check_entry_signal(ha_df: pd.DataFrame, next_open_time: dtime) -> str:
-    if len(ha_df) < 2 or not is_entry_window_open(next_open_time):
+    if len(ha_df) < EMA_FLAT_LOOKBACK + 2 or not is_entry_window_open(next_open_time):
         return "NONE"
 
     bar  = ha_df.iloc[-1]
@@ -205,25 +205,48 @@ def check_entry_signal(ha_df: pd.DataFrame, next_open_time: dtime) -> str:
     lower_wick = round(abs(bar["ha_open"] - bar["ha_low"]), 2)
     upper_wick = round(abs(bar["ha_high"] - bar["ha_open"]), 2)
 
+    raw = "NONE"
     if (
         bar["ha_close"] > bar["ha_open"]
         and bar["ema_20"] > prev["ema_20"]
         and bar["ha_low"] > bar["ema_20"]
         and lower_wick <= WICK_TOLERANCE
-        and(bar["ha_low"]-bar["ema_20"])>=MIN_EMA_GAP_PTS
+        and (bar["ha_low"] - bar["ema_20"]) >= MIN_EMA_GAP_PTS
     ):
-        return "BUY_CE"
-
-    if (
+        raw = "BUY_CE"
+    elif (
         bar["ha_close"] < bar["ha_open"]
         and bar["ema_20"] < prev["ema_20"]
         and bar["ha_high"] < bar["ema_20"]
         and upper_wick <= WICK_TOLERANCE
-        and(bar["ema_20"]-bar["ha_high"])>=MIN_EMA_GAP_PTS
+        and (bar["ema_20"] - bar["ha_high"]) >= MIN_EMA_GAP_PTS
     ):
-        return "BUY_PE"
+        raw = "BUY_PE"
 
-    return "NONE"
+    if raw == "NONE":
+        return "NONE"
+
+    atr = bar["atr_14"]
+    if pd.isna(atr) or atr <= 0:
+        return "NONE"
+
+    # Rule 1: EMA flat
+    ema_move = abs(bar["ema_20"] - ha_df["ema_20"].iloc[-1 - EMA_FLAT_LOOKBACK])
+    if ema_move < EMA_FLAT_ATR_MULT * atr:
+        logging.info(f"FILTER BLOCK {raw}: EMA flat | move={ema_move:.2f} < {EMA_FLAT_ATR_MULT}xATR({atr:.2f})")
+        return "NONE"
+
+    # Rule 2: stretched
+    if raw == "BUY_CE":
+        dist = bar["close"] - bar["ema_20"]
+    else:
+        dist = bar["ema_20"] - bar["close"]
+    if dist > STRETCH_ATR_MULT * atr:
+        logging.info(f"FILTER BLOCK {raw}: stretched | dist={dist:.2f} > {STRETCH_ATR_MULT}xATR({atr:.2f})")
+        return "NONE"
+
+    logging.info(f"SIGNAL OK {raw} | ema_move={ema_move:.2f} dist={dist:.2f} atr={atr:.2f}")
+    return raw
 
 def get_stop_loss_price(entry_price: float) -> tuple:
     sl_28 = round(entry_price - 28, 2)
