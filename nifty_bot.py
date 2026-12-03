@@ -148,6 +148,15 @@ def compute_spot_ha_ema(spot_df: pd.DataFrame) -> pd.DataFrame:
     df["ha_high"] = df[["high", "ha_open", "ha_close"]].max(axis=1)
     df["ha_low"]  = df[["low", "ha_open", "ha_close"]].min(axis=1)
     df["ema_20"]  = df["ha_close"].ewm(span=EMA_PERIOD, adjust=False).mean()
+
+    if ATR_ON_HA:
+        h, l, c = df["ha_high"], df["ha_low"], df["ha_close"]
+    else:
+        h, l, c = df["high"], df["low"], df["close"]
+    pc = c.shift(1)
+    tr = pd.concat([h - l, (h - pc).abs(), (l - pc).abs()], axis=1).max(axis=1)
+    df["atr_14"] = tr.ewm(alpha=1 / ATR_PERIOD, adjust=False).mean()
+
     return df
 
 def is_entry_window_open(entry_time: dtime) -> bool:
