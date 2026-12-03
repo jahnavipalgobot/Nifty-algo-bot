@@ -811,7 +811,7 @@ class KotakLiveFeedManager:
         except Exception as e:
             logging.warning(f"OPT SAMPLE failed: {e}")
 
-    def attach_and_subscribe(self):
+ def attach_and_subscribe(self):
         def _on_message(msg):
             try:
                 ticks = msg if isinstance(msg, list) else msg.get("data", [msg])
@@ -846,7 +846,7 @@ class KotakLiveFeedManager:
             )
             logging.info("Subscribed to LIVE Nifty 50 Spot fallback feed.")
             
- def _poll_quotes_loop(self):
+            def _poll_quotes_loop(self):
             logged_sample = False
               while True:
             try:
