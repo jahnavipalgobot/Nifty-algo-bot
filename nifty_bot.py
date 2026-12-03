@@ -575,7 +575,7 @@ def run_trading_bot(spot_candles_provider, live_expiries_provider, gateway: Kota
                                 kill_switch = True
                                 send_alert("KILL SWITCH: 2 stop losses hit today. No more trades. Bot shutting down.")
 
-                if not state.get("in_trade") and (now_dt.minute % 15 == 0) and (now_dt.second == 0):
+                if not state.get("in_trade") and not kill_switch and (now_dt.minute % 15 == 0) and (now_dt.second == 0):
                     if is_entry_window_open(now_dt.time()) and gateway.is_feed_healthy(check_option=False):
                         spot_df = spot_candles_provider()
                         ha_df = compute_spot_ha_ema(spot_df)
