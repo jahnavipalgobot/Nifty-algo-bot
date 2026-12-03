@@ -606,6 +606,8 @@ def run_trading_bot(spot_candles_provider, live_expiries_provider, gateway: Kota
                                 "sl_price": order_info["sl_price"],
                                 "sl_pts": order_info["sl_pts"],
                                 "sl_order_id": order_info["sl_order_id"],
+                                "peak_price": order_info["fill_price"],
+                                "opt_token": opt_token,
                             }
                             save_active_state(state)
                             send_alert(
