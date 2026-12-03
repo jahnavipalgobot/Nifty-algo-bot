@@ -845,18 +845,18 @@ class KotakLiveFeedManager:
                 isIndex=True, isDepth=False,
             )
             logging.info("Subscribed to LIVE Nifty 50 Spot fallback feed.")
-    def _poll_quotes_loop(self):
+        def _poll_quotes_loop(self):
         logged_sample = False
         while True:
             try:
-                self.subscribed_opt_token=self.gateway.active_opt_token
+                self.subscribed_opt_token = self.gateway.active_opt_token
                 toks = []
                 if self.fut_token:
                     toks.append({"instrument_token": self.fut_token, "exchange_segment": "nse_fo"})
                 if self.subscribed_opt_token:
                     toks.append({"instrument_token": self.subscribed_opt_token, "exchange_segment": "nse_fo"})
                 if toks:
-                     with self.gateway.api_lock:
+                    with self.gateway.api_lock:
                         resp = self.gateway.client.quotes(instrument_tokens=toks, quote_type="ltp")
                     if not logged_sample:
                         logging.info(f"QUOTES sample: {str(resp)[:400]}")
