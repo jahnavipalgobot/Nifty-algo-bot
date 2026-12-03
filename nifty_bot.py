@@ -847,7 +847,7 @@ class KotakLiveFeedManager:
             logging.info("Subscribed to LIVE Nifty 50 Spot fallback feed.")
         def _poll_quotes_loop(self):
             logged_sample = False
-            while True:
+              while True:
             try:
                 self.subscribed_opt_token = self.gateway.active_opt_token
                 toks = []
