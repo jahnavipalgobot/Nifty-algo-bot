@@ -38,6 +38,13 @@ DAILY_MAX_LOSS_RUPEES  = -4000.00
 MAX_CONSECUTIVE_ERRORS = 2
 MAX_STOP_LOSSES_PER_DAY=2
 MIN_EMA_GAP_PTS=3
+ATR_PERIOD = 14
+ATR_ON_HA = True          # True = ATR from Heikin Ashi candles, False = real candles
+EMA_FLAT_LOOKBACK = 3
+EMA_FLAT_ATR_MULT = 0.6   # Rule 1: EMA flat
+STRETCH_ATR_MULT = 3.0    # Rule 2: stretched
+SL_STEP_PTS = 28          # stop moves up every 28 points
+GIVEBACK_FRACTION = 0.50  # exit if 50% of peak profit is given back
 
 LOCK_FILE_PATH  = "bot.lock"
 STATE_FILE_PATH = "active_trade.json"
