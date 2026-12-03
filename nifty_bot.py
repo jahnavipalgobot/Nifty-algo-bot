@@ -254,6 +254,12 @@ def get_stop_loss_price(entry_price: float) -> tuple:
         return round(entry_price - 30, 2), 30
     return sl_28, 28
 
+def update_trailing_stop(entry_price: float, peak_price: float, sl_price: float) -> float:
+    steps = int((peak_price - entry_price) // SL_STEP_PTS)
+    if steps >= 1:
+        sl_price = max(sl_price, entry_price + (steps - 1) * SL_STEP_PTS)
+    return round(sl_price, 2)
+    
 def check_exit_triggers(
     pos_type: str,
     entry_price: float,
@@ -261,14 +267,23 @@ def check_exit_triggers(
     ltp: float,
     now_dt: datetime,
     closed_spot_bar=None,
+    peak_price=None,
 ):
     now_time = now_dt.time()
 
-    if ltp <= sl_price:
-        return "STOP_LOSS_HIT"
+    if ltp > 0:
+        # Exit 1: stop loss (trails up in 28-point steps)
+        if ltp <= sl_price:
+            return "STOP_LOSS_HIT" if sl_price < entry_price else "TRAIL_STOP_HIT"
 
-    if (ltp - entry_price) * LOT_SIZE >= TARGET_RUPEES:
-        return "TARGET_9800_HIT"
+        # Exit 2: 50% give-back, only after +28 profit
+        peak = peak_price if peak_price else entry_price
+        profit_at_peak = peak - entry_price
+        if profit_at_peak >= SL_STEP_PTS and ltp <= peak - GIVEBACK_FRACTION * profit_at_peak:
+            return "GIVEBACK_50_EXIT"
+
+        if (ltp - entry_price) * LOT_SIZE >= TARGET_RUPEES:
+            return "TARGET_9800_HIT"
 
     if dtime(11, 29, 59) <= now_time < dtime(11, 30, 0):
         return "HARD_EXIT_11_29_59"
