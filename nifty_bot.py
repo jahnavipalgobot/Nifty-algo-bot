@@ -855,7 +855,8 @@ class KotakLiveFeedManager:
                 if self.subscribed_opt_token:
                     toks.append({"instrument_token": self.subscribed_opt_token, "exchange_segment": "nse_fo"})
                 if toks:
-                    resp = self.gateway.client.quotes(instrument_tokens=toks, quote_type="ltp")
+                    with self.gateway.api_lock:
+                        resp = self.gateway.client.quotes(instrument_tokens=toks, quote_type="ltp")
                     if not logged_sample:
                         logging.info(f"QUOTES sample: {str(resp)[:400]}")
                         logged_sample = True
@@ -869,13 +870,14 @@ class KotakLiveFeedManager:
                             self.on_option_tick(ltp)
             except Exception as e:
                 logging.warning(f"Quotes poll notice: {e}")
-            time.sleep(1.0)
+            time.sleep(2.0)
 
     def _poll_index_loop(self):
         logged = False
         while True:
             try:
-                resp = self.gateway.client.quotes(
+                with self.gateway.api_lock:
+                    resp = self.gateway.client.quotes(
                     instrument_tokens=[{"instrument_token": "Nifty 50", "exchange_segment": "nse_cm"}],
                     quote_type="ltp",
                 )
@@ -892,7 +894,7 @@ class KotakLiveFeedManager:
                         break
             except Exception as e:
                 logging.warning(f"Index poll notice: {e}")
-            time.sleep(1.0)
+            time.sleep(2.0)
 def get_upcoming_tuesday_expiries() -> list:
     today = datetime.now(IST).date()
     return [today + timedelta(days=d) for d in range(1, 35) if (today + timedelta(days=d)).weekday() == 1]
