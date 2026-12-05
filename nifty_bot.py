@@ -42,8 +42,8 @@ MIN_EMA_GAP_PTS=3
 ATR_PERIOD = 14
 ATR_ON_HA = True          # True = ATR from Heikin Ashi candles, False = real candles
 EMA_FLAT_LOOKBACK = 3
-EMA_FLAT_ATR_MULT = 0.6   # Rule 1: EMA flat
-STRETCH_ATR_MULT = 3.0    # Rule 2: stretched
+EMA_FLAT_ATR_MULT = 0.19   # Rule 1: EMA flat
+STRETCH_ATR_MULT = 1.75    # Rule 2: stretched
 SL_STEP_PTS = 28          # stop moves up every 28 points
 GIVEBACK_FRACTION = 0.50  # exit if 50% of peak profit is given back
 
@@ -239,9 +239,9 @@ def check_entry_signal(ha_df: pd.DataFrame, next_open_time: dtime) -> str:
 
     # Rule 2: stretched
     if raw == "BUY_CE":
-        dist = bar["close"] - bar["ema_20"]
+        dist = bar["ha_close"] - bar["ema_20"]
     else:
-        dist = bar["ema_20"] - bar["close"]
+        dist = bar["ema_20"] - bar["ha_close"]
     if dist > STRETCH_ATR_MULT * atr:
         logging.info(f"FILTER BLOCK {raw}: stretched | dist={dist:.2f} > {STRETCH_ATR_MULT}xATR({atr:.2f})")
         return "NONE"
