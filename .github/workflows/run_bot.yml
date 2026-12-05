@@ -3,17 +3,17 @@ name: Nifty 50 Algo Bot
 on:
   schedule:
     # 03:55 UTC = 09:25 AM IST (Monday to Friday)
-    - cron: '55 3 * * 1-5'
+    - cron: '45 3 * * 1-5'
   workflow_dispatch:
   
 concurrency:
   group: nifty-algo-bot-live
-  cancel-in-progress: true
+  cancel-in-progress: false
   
 jobs:
   run-trading-bot:
     runs-on: ubuntu-latest
-    timeout-minutes: 358
+    timeout-minutes: 360
 
     steps:
       - name: Checkout Repository
