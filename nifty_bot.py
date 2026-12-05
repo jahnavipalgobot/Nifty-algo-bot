@@ -61,8 +61,8 @@ S2_LAST_ENTRY  = dtime(13, 15, 0)
 S2_HARD_EXIT   = dtime(13, 29, 59)
 
 S3_FIRST_ENTRY = dtime(13, 45, 0)
-S3_LAST_ENTRY  = dtime(14, 45, 0)
-S3_HARD_EXIT   = dtime(15, 14, 59)
+S3_LAST_ENTRY  = dtime(15, 0, 0)
+S3_HARD_EXIT   = dtime(15, 29, 59)
 
 # 2. GUARDRAIL #7: LOGGING, TELEGRAM & AUTO-CSV
 logging.basicConfig(
@@ -501,7 +501,7 @@ def run_trading_bot(spot_candles_provider, live_expiries_provider, gateway: Kota
                 continue
             last_processed_second = now_sec_key
 
-            if now_dt.time() > dtime(15, 20, 0):
+            if now_dt.time() > dtime(15, 30, 0):
                 logging.info("Market closed for the day. Shutting down cleanly.")
                 break
 
