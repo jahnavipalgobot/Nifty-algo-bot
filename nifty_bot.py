@@ -291,7 +291,7 @@ def check_exit_triggers(
     if dtime(13, 29, 59) <= now_time < dtime(13, 30, 0):
         return "HARD_EXIT_13_29_59"
     if now_time >= S3_HARD_EXIT:
-        return "HARD_EXIT_15_14_59"
+        return "HARD_EXIT_15_29_59"
 
     if is_candle_close_second(now_dt) and closed_spot_bar is not None:
         if pos_type == "CE":
@@ -501,7 +501,7 @@ def run_trading_bot(spot_candles_provider, live_expiries_provider, gateway: Kota
                 continue
             last_processed_second = now_sec_key
 
-            if now_dt.time() > dtime(15, 30, 0):
+            if now_dt.time() > dtime(15, 35, 0):
                 logging.info("Market closed for the day. Shutting down cleanly.")
                 break
 
@@ -715,6 +715,8 @@ class KotakLiveFeedManager:
         if ltp <= 0:
             return
         now_ist = tick_dt or datetime.now(IST)
+        if not (dtime(9, 15) <= now_ist.time() < dtime(15, 30)):
+            return
         with self.lock:
             self.gateway.latest_spot_ltp = float(ltp)
             self.gateway.last_spot_tick_ts = time.time()
