@@ -167,6 +167,7 @@ def is_entry_window_open(entry_time: dtime) -> bool:
     return s1_ok or s2_ok or s3_ok
 
 def is_preload_second(now: datetime) -> bool:
+    entry_time = entry_time.replace(microsecond=0)
     if not ((now.minute % 15 == 14) and (now.second == 30)):
         return False
     upcoming_open = (now + pd.Timedelta(seconds=30)).time()
