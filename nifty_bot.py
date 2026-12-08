@@ -161,13 +161,13 @@ def compute_spot_ha_ema(spot_df: pd.DataFrame) -> pd.DataFrame:
     return df
 
 def is_entry_window_open(entry_time: dtime) -> bool:
+    entry_time = entry_time.replace(microsecond=0)
     s1_ok = S1_FIRST_ENTRY <= entry_time <= S1_LAST_ENTRY
     s2_ok = S2_FIRST_ENTRY <= entry_time <= S2_LAST_ENTRY
     s3_ok = S3_FIRST_ENTRY <= entry_time <= S3_LAST_ENTRY
     return s1_ok or s2_ok or s3_ok
 
 def is_preload_second(now: datetime) -> bool:
-    entry_time = entry_time.replace(microsecond=0)
     if not ((now.minute % 15 == 14) and (now.second == 30)):
         return False
     upcoming_open = (now + pd.Timedelta(seconds=30)).time()
