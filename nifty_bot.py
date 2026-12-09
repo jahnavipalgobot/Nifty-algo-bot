@@ -805,11 +805,15 @@ class KotakLiveFeedManager:
         time.sleep(3)
         self._preload_300_futures_candles()
         try:
-            _exp = get_upcoming_tuesday_expiries()[0].strftime("%d%b%Y").upper()
-            _r = self.gateway.client.search_scrip(
-                exchange_segment="nse_fo", symbol="NIFTY",
-                expiry=_exp, option_type="CE", strike_price="26000")
-            logging.info(f"OPT SAMPLE ({_exp}): {str(_r)[:600]}")
+            _r = self.gateway.client.search_scrip(exchange_segment="nse_fo", symbol="NIFTY")
+            _rows = _r if isinstance(_r, list) else (_r.get("data") if isinstance(_r, dict) else [])
+            _rows = _rows or []
+            _opts = [x for x in _rows if isinstance(x, dict) and str(x.get("pTrdSymbol", "")).endswith(("CE", "PE"))]
+            logging.info(f"OPT SAMPLE: total rows={len(_rows)}, option rows={len(_opts)}")
+            if not _rows:
+                logging.info(f"OPT SAMPLE reply: {str(_r)[:300]}")
+            for _x in _opts[:3]:
+                logging.info(f"OPT ROW: {_x}")
         except Exception as e:
             logging.warning(f"OPT SAMPLE failed: {e}")
 
