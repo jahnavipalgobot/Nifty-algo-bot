@@ -368,17 +368,38 @@ class KotakBrokerGateway:
         return 0.0
         
     def resolve_option(self, strike: int, opt_type: str, expiry_date):
-        exp_str = expiry_date.strftime("%d%b%Y").upper()
-        res = self.client.search_scrip(
-            exchange_segment="nse_fo", symbol="NIFTY",
-            expiry=exp_str, option_type=opt_type, strike_price=str(strike),
-        )
-        rows = res if isinstance(res, list) else (res.get("data") or [])
-        want = f"{strike}{opt_type}"
-        for r in rows:
-            if str(r.get("pTrdSymbol", "")).endswith(want):
+        if getattr(self, "_opt_rows", None) is None:
+            res = self.client.search_scrip(exchange_segment="nse_fo", symbol="NIFTY")
+            rows = res if isinstance(res, list) else (res.get("data") if isinstance(res, dict) else [])
+            self._opt_rows = [
+                r for r in (rows or [])
+                if isinstance(r, dict)
+                and str(r.get("pSymbolName", "")).upper() == "NIFTY"
+                and str(r.get("pOptionType", "")).upper() in ("CE", "PE")
+            ]
+            logging.info(f"Option list cached: {len(self._opt_rows)} NIFTY option rows")
+
+        ref = f"NIFTY{expiry_date.strftime('%d%b%y').upper()}{int(strike)}.00{opt_type}"
+        for r in self._opt_rows:
+            if str(r.get("pScripRefKey", "")).upper() == ref:
                 return str(r["pTrdSymbol"]), str(r["pSymbol"])
-        raise RuntimeError(f"Option not found: NIFTY {strike} {opt_type} {exp_str}")  
+
+        for r in self._opt_rows:
+            try:
+                if str(r.get("pOptionType", "")).upper() != opt_type:
+                    continue
+                if int(round(float(r.get("dStrikePrice;") or 0) / 100)) != int(strike):
+                    continue
+                exp = datetime.utcfromtimestamp(int(r["lExpiryDate"]) + 315532800).date()
+                if exp == expiry_date:
+                    return str(r["pTrdSymbol"]), str(r["pSymbol"])
+            except Exception:
+                continue
+
+        raise RuntimeError(
+            f"Option not found: NIFTY {strike} {opt_type} {expiry_date} "
+            f"(looked for {ref} among {len(self._opt_rows)} rows)"
+        )  
           
     index_ltp = 0.0
     index_ts = 0.0
