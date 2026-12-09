@@ -826,17 +826,12 @@ class KotakLiveFeedManager:
         time.sleep(3)
         self._preload_300_futures_candles()
         try:
-            _r = self.gateway.client.search_scrip(exchange_segment="nse_fo", symbol="NIFTY")
-            _rows = _r if isinstance(_r, list) else (_r.get("data") if isinstance(_r, dict) else [])
-            _rows = _rows or []
-            _opts = [x for x in _rows if isinstance(x, dict) and str(x.get("pTrdSymbol", "")).endswith(("CE", "PE"))]
-            logging.info(f"OPT SAMPLE: total rows={len(_rows)}, option rows={len(_opts)}")
-            if not _rows:
-                logging.info(f"OPT SAMPLE reply: {str(_r)[:300]}")
-            for _x in _opts[:3]:
-                logging.info(f"OPT ROW: {_x}")
+            _base = int(self.gateway.index_ltp // 50) * 50
+            _exp = get_upcoming_tuesday_expiries()[0]
+            _sym, _tok = self.gateway.resolve_option(_base, "CE", _exp)
+            logging.info(f"OPT CHECK OK: {_sym} token={_tok} price={self.gateway.fetch_ltp(_tok)}")
         except Exception as e:
-            logging.warning(f"OPT SAMPLE failed: {e}")
+            logging.warning(f"OPT CHECK failed: {e}")
 
     def attach_and_subscribe(self):
         def _on_message(msg):
