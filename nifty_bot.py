@@ -247,7 +247,11 @@ def check_entry_signal(ha_df: pd.DataFrame, next_open_time: dtime) -> str:
         logging.info(f"FILTER BLOCK {raw}: stretched | dist={dist:.2f} > {STRETCH_ATR_MULT}xATR({atr:.2f})")
         return "NONE"
 
-    logging.info(f"SIGNAL OK {raw} | ema_move={ema_move:.2f} dist={dist:.2f} atr={atr:.2f}")
+    logging.info(
+        f"SIGNAL OK {raw} | ema_move={ema_move:.2f} dist={dist:.2f} atr={atr:.2f} | "
+        f"candle={bar.get('timestamp')} HA o={bar['ha_open']:.2f} h={bar['ha_high']:.2f} "
+        f"l={bar['ha_low']:.2f} c={bar['ha_close']:.2f} ema={bar['ema_20']:.2f} prev_ema={prev['ema_20']:.2f}"
+    )
     return raw
 
 def get_stop_loss_price(entry_price: float) -> tuple:
