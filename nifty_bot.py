@@ -838,6 +838,7 @@ class KotakLiveFeedManager:
         threading.Thread(target=self._poll_index_loop,daemon=True).start()
         time.sleep(3)
         self._preload_300_futures_candles()
+        _tok = None
         try:
             _base = int(self.gateway.index_ltp // 50) * 50
             _exp = get_upcoming_tuesday_expiries()[0]
@@ -845,7 +846,35 @@ class KotakLiveFeedManager:
             logging.info(f"OPT CHECK OK: {_sym} token={_tok} price={self.gateway.fetch_ltp(_tok)}")
         except Exception as e:
             logging.warning(f"OPT CHECK failed: {e}")
+        try:
+            self.start_debug_stream(_tok)
+        except Exception as e:
+            logging.warning(f"STREAM debug failed: {e}")
 
+    def start_debug_stream(self, opt_token=None):
+        self._dbg_count = 0
+        def _on_message(msg):
+            try:
+                self._dbg_count += 1
+                if self._dbg_count <= 12:
+                    logging.info(f"STREAM RAW #{self._dbg_count}: {str(msg)[:400]}")
+                elif self._dbg_count % 100 == 0:
+                    logging.info(f"STREAM count={self._dbg_count}")
+            except Exception:
+                pass
+        c = self.gateway.client
+        c.on_message = _on_message
+        c.on_error = lambda e: logging.info(f"STREAM error: {e}")
+        c.on_close = lambda m: logging.info(f"STREAM closed: {m}")
+        c.on_open = lambda m: logging.info(f"STREAM open: {m}")
+        c.subscribe(instrument_tokens=[{"instrument_token": "Nifty 50", "exchange_segment": "nse_cm"}],
+                    isIndex=True, isDepth=False)
+        logging.info("STREAM: subscribed to Nifty 50 index (listen only)")
+        if opt_token:
+            c.subscribe(instrument_tokens=[{"instrument_token": str(opt_token), "exchange_segment": "nse_fo"}],
+                        isIndex=False, isDepth=False)
+            logging.info(f"STREAM: subscribed to option token {opt_token} (listen only)")
+            
     def attach_and_subscribe(self):
         def _on_message(msg):
             try:
