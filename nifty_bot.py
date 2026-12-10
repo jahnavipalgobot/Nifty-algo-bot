@@ -688,6 +688,15 @@ class KotakLiveFeedManager:
                     from_date=from_dt,
                     to_date=to_dt,
                 )
+                logging.info(f"HIST reply: {str(resp)[:600]}")
+                try:
+                    _h = self.gateway.client.historical_data(
+                        neosymbol="nse_cm|Nifty 50", interval="15min",
+                        from_date=from_dt, to_date=to_dt,
+                    )
+                    logging.info(f"HIST INDEX reply: {str(_h)[:600]}")
+                except Exception as _e:
+                    logging.info(f"HIST INDEX failed: {_e}")
                 rows = resp if isinstance(resp, list) else resp.get("data", [])
                 if rows:
                     self.candles_15m = []
