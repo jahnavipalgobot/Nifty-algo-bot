@@ -896,28 +896,31 @@ class KotakLiveFeedManager:
             logging.warning(f"STREAM debug failed: {e}")
 
     def start_debug_stream(self, opt_token=None):
-        self._dbg_count = 0
-        def _on_message(msg):
+        import asyncio
+        from neo_api_client.websocket.feed import WsToken
+
+        async def _run():
+            async with self.gateway.client.create_websocket() as ws:
+                toks = [WsToken("nse_cm", "Nifty 50")]
+                if opt_token:
+                    toks.append(WsToken("nse_fo", str(opt_token)))
+                await ws.subscribe_scrips(toks)
+                logging.info(f"STREAM: subscribed to {len(toks)} instruments (listen only)")
+                n = 0
+                async for message in ws:
+                    n += 1
+                    if n <= 12:
+                        logging.info(f"STREAM RAW #{n}: {str(message)[:400]}")
+                    elif n % 200 == 0:
+                        logging.info(f"STREAM count={n}")
+
+        def _thread():
             try:
-                self._dbg_count += 1
-                if self._dbg_count <= 12:
-                    logging.info(f"STREAM RAW #{self._dbg_count}: {str(msg)[:400]}")
-                elif self._dbg_count % 100 == 0:
-                    logging.info(f"STREAM count={self._dbg_count}")
-            except Exception:
-                pass
-        c = self.gateway.client
-        c.on_message = _on_message
-        c.on_error = lambda e: logging.info(f"STREAM error: {e}")
-        c.on_close = lambda m: logging.info(f"STREAM closed: {m}")
-        c.on_open = lambda m: logging.info(f"STREAM open: {m}")
-        c.subscribe(instrument_tokens=[{"instrument_token": "Nifty 50", "exchange_segment": "nse_cm"}],
-                    isIndex=True, isDepth=False)
-        logging.info("STREAM: subscribed to Nifty 50 index (listen only)")
-        if opt_token:
-            c.subscribe(instrument_tokens=[{"instrument_token": str(opt_token), "exchange_segment": "nse_fo"}],
-                        isIndex=False, isDepth=False)
-            logging.info(f"STREAM: subscribed to option token {opt_token} (listen only)")
+                asyncio.run(_run())
+            except Exception as e:
+                logging.warning(f"STREAM debug ended: {e}")
+
+        threading.Thread(target=_thread, daemon=True).start()
             
     def attach_and_subscribe(self):
         def _on_message(msg):
