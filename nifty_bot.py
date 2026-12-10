@@ -682,7 +682,55 @@ class KotakLiveFeedManager:
         self.fut_symbol = "NIFTY1!"
         self.subscribed_opt_token = None
 
+    def _load_kotak_index_candles(self):
+        client = self.gateway.client
+        if client is None or not hasattr(client, "historical_data"):
+            return False
+        from_dt = (datetime.now(IST) - timedelta(days=15)).strftime("%Y-%m-%d")
+        to_dt = datetime.now(IST).strftime("%Y-%m-%d")
+        for attempt in range(3):
+            try:
+                resp = client.historical_data(
+                    neosymbol="nse_cm|Nifty 50", interval="15min",
+                    from_date=from_dt, to_date=to_dt,
+                )
+                data = resp.get("data") if isinstance(resp, dict) else None
+                candles = data.get("candles") if isinstance(data, dict) else None
+                if not candles:
+                    logging.warning(f"Kotak index history gave no candles: {str(resp)[:200]}")
+                    if isinstance(resp, dict) and resp.get("code") == 429:
+                        time.sleep(5)
+                        continue
+                    return False
+                cutoff = self._bucket_start(datetime.now(IST))
+                out, cur = [], None
+                for c in candles:
+                    ts = datetime.strptime(c[0], "%Y-%m-%dT%H:%M:%S%z").astimezone(IST)
+                    ts = ts.replace(second=0, microsecond=0)
+                    bar = {"timestamp": ts, "open": float(c[1]), "high": float(c[2]),
+                           "low": float(c[3]), "close": float(c[4])}
+                    if ts == cutoff:
+                        cur = bar
+                    elif ts < cutoff:
+                        out.append(bar)
+                if len(out) < 50:
+                    logging.warning(f"Kotak index history too short ({len(out)} candles)")
+                    return False
+                self.candles_15m = out[-300:]
+                if cur is not None:
+                    self.current_bucket = cutoff
+                    self.current_bar = cur
+                logging.info(f"Loaded {len(self.candles_15m)} Nifty 50 INDEX 15m candles from Kotak "
+                             f"(last closed: {self.candles_15m[-1]['timestamp']}, forming candle adopted: {cur is not None})")
+                return True
+            except Exception as e:
+                logging.warning(f"Kotak index history notice (try {attempt + 1}/3): {e}")
+                time.sleep(5)
+        return False
+        
     def _preload_300_futures_candles(self):
+        if self._load_kotak_index_candles():
+            return
         if self.fut_token and hasattr(self.gateway.client, "historical_data"):
             try:
                 from_dt = (datetime.now(IST) - timedelta(days=15)).strftime("%Y-%m-%d")
