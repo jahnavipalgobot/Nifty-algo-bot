@@ -226,6 +226,11 @@ def check_entry_signal(ha_df: pd.DataFrame, next_open_time: dtime) -> str:
         raw = "BUY_PE"
 
     if raw == "NONE":
+        logging.info(
+            f"NO SIGNAL | candle={bar.get('timestamp')} HA o={bar['ha_open']:.2f} h={bar['ha_high']:.2f} "
+            f"l={bar['ha_low']:.2f} c={bar['ha_close']:.2f} ema={bar['ema_20']:.2f} prev_ema={prev['ema_20']:.2f} "
+            f"lw={lower_wick:.2f} uw={upper_wick:.2f}"
+        )
         return "NONE"
 
     atr = bar["atr_14"]
